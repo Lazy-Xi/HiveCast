@@ -165,7 +165,21 @@ class _LobbyState extends State<Lobby> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-          child: Row(children: [const Brand(), const Spacer(), _deviceName()]),
+          child: Row(
+            children: [
+              if (MediaQuery.sizeOf(context).width < 600)
+                const AppLogo(size: 40)
+              else
+                const Brand(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _deviceName(),
+                ),
+              ),
+            ],
+          ),
         ),
         const Divider(height: 1),
         Expanded(
@@ -174,7 +188,16 @@ class _LobbyState extends State<Lobby> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 960),
-                child: _connectionPanel(),
+                child: LayoutBuilder(
+                  builder: (context, size) {
+                    if (size.maxWidth < 560 || size.maxHeight < 260) {
+                      return SingleChildScrollView(
+                        child: _connectionPanel(compact: true),
+                      );
+                    }
+                    return _connectionPanel();
+                  },
+                ),
               ),
             ),
           ),
@@ -259,26 +282,27 @@ class _LobbyState extends State<Lobby> {
     ),
   );
 
-  Widget _connectionPanel() => _card(
-    padding: const EdgeInsets.all(24),
+  Widget _connectionPanel({bool compact = false}) => _card(
+    padding: EdgeInsets.all(compact ? 12 : 24),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text(
-                _create ? '开启一场共鸣' : '进入同一个视野',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -.5,
+            if (!compact)
+              Expanded(
+                child: Text(
+                  _create ? '开启一场共鸣' : '进入同一个视野',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -.5,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 16),
+            if (!compact) const SizedBox(width: 16),
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
@@ -377,7 +401,7 @@ class _LobbyState extends State<Lobby> {
                   ? Padding(
                       padding: const EdgeInsets.only(left: 12),
                       child: SizedBox(
-                        width: 144,
+                        width: compact ? 92 : 144,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -412,7 +436,7 @@ class _LobbyState extends State<Lobby> {
           ],
         ),
         const SizedBox(height: 8),
-        const Spacer(),
+        if (compact) const SizedBox(height: 12) else const Spacer(),
         Row(
           children: [
             Material(
@@ -456,13 +480,13 @@ class _LobbyState extends State<Lobby> {
             ),
             const Spacer(),
             SizedBox(
-              width: 160,
+              width: compact ? 124 : 160,
               height: 48,
               child: FilledButton(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
                   maximumSize: const Size(double.infinity, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 24),
                   textStyle: const TextStyle(
                     fontFamily: appFontFamily,
                     fontSize: 16,

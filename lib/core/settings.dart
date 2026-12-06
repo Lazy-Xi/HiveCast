@@ -5,10 +5,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'app_info.dart';
+import 'android_platform.dart';
 
 class AppSettings extends ChangeNotifier {
   AppSettings.memory({String? deviceName, String? roomName})
-    : _deviceName = deviceName ?? Platform.localHostname,
+    : _deviceName =
+          deviceName ??
+          (Platform.isAndroid ? 'Android' : Platform.localHostname),
       _customRoomName = roomName;
   String _deviceName;
   String? _customRoomName;
@@ -24,18 +27,27 @@ class AppSettings extends ChangeNotifier {
 
   static Future<AppSettings> load({File? file}) async {
     final settings = AppSettings.memory();
-    final root = Platform.isLinux
-        ? Platform.environment['XDG_CONFIG_HOME'] ??
-              '${Platform.environment['HOME']}/.config'
-        : Platform.environment['APPDATA'] ??
+    try {
+      if (file != null) {
+        settings._file = file;
+      } else {
+        final String root;
+        if (Platform.isAndroid) {
+          root = (await androidPlatform.invokeMethod<String>(
+            'settingsDirectory',
+          ))!;
+        } else if (Platform.isLinux) {
+          root =
+              Platform.environment['XDG_CONFIG_HOME'] ??
+              '${Platform.environment['HOME']}/.config';
+        } else {
+          root =
+              Platform.environment['APPDATA'] ??
               Platform.environment['LOCALAPPDATA'] ??
               Directory.systemTemp.path;
-    settings._file =
-        file ??
-        File(
-          '$root${Platform.pathSeparator}$applicationId${Platform.pathSeparator}preferences.json',
-        );
-    try {
+        }
+        settings._file = File('$root/$applicationId/preferences.json');
+      }
       if (await settings._file!.exists()) {
         final data = jsonDecode(await settings._file!.readAsString());
         if (data is Map) {

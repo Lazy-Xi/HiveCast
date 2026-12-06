@@ -282,7 +282,7 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<void> startSharing(
-    DesktopCapturerSource source,
+    DesktopCapturerSource? source,
     ShareQuality quality,
   ) async {
     if (recovering || !connected || mediaBusy || sharing) return;
@@ -296,6 +296,7 @@ class SessionController extends ChangeNotifier {
       try {
         if (epoch != _epoch) return;
         await hub.start(source, quality);
+        if (!hub.sharing) return;
         if (epoch != _epoch) {
           await hub.stop();
           return;

@@ -8,6 +8,26 @@ import 'package:hivecast/ui/style.dart';
 import 'package:hivecast/core/settings.dart';
 
 void main() {
+  testWidgets(
+    'phone lobby keeps create, port and submit reachable with IME open',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.viewInsets = FakeViewPadding(bottom: 270);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const HiveCastApp());
+      await tester.pump();
+      await tester.tap(find.text('创建房间'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('高级设置'));
+      await tester.tap(find.text('高级设置'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('signal-port')), findsOneWidget);
+      final submit = find.widgetWithText(FilledButton, '创建房间');
+      await tester.ensureVisible(submit);
+      expect(submit.hitTestable(), findsOneWidget);
+    },
+  );
   testWidgets('lobby validates address and has no accidental capture', (
     tester,
   ) async {

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -23,6 +25,10 @@ class _RoomState extends State<Room> {
 
   Future<void> _share() async {
     if (_picking || s.mediaBusy) return;
+    if (Platform.isAndroid) {
+      await s.startSharing(null, _quality);
+      return;
+    }
     setState(() => _picking = true);
     final source = await showDialog<DesktopCapturerSource>(
       context: context,
@@ -78,120 +84,135 @@ class _RoomState extends State<Room> {
       );
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {
-      const SingleActivator(LogicalKeyboardKey.escape): () =>
-          setState(() => _focused = null),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !Platform.isAndroid,
+    onPopInvokedWithResult: (popped, _) {
+      if (popped) return;
+      if (_focused != null) {
+        setState(() => _focused = null);
+      } else {
+        _leave();
+      }
     },
-    child: Focus(
-      autofocus: true,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 1000;
-          final streams = s.members.where((m) => m.sharing).toList();
-          final focus = streams.where((m) => m.id == _focused).firstOrNull;
-          return Column(
-            children: [
-              _header(),
-              const Divider(height: 1),
-              Expanded(
-                child: Row(
-                  children: [
-                    if (wide) SizedBox(width: 240, child: _members()),
-                    if (wide) const VerticalDivider(width: 1),
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.all(wide ? 26 : 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                if (streams.isNotEmpty)
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          focus == null
-                                              ? '共享工作台'
-                                              : '${focus.name} 的屏幕',
-                                          style: const TextStyle(
-                                            fontSize: 23,
-                                            fontWeight: FontWeight.w600,
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            setState(() => _focused = null),
+      },
+      child: Focus(
+        autofocus: true,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 1000;
+            final streams = s.members.where((m) => m.sharing).toList();
+            final focus = streams.where((m) => m.id == _focused).firstOrNull;
+            return Column(
+              children: [
+                _header(),
+                const Divider(height: 1),
+                Expanded(
+                  child: Row(
+                    children: [
+                      if (wide) SizedBox(width: 240, child: _members()),
+                      if (wide) const VerticalDivider(width: 1),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.all(wide ? 26 : 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  if (streams.isNotEmpty)
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            focus == null
+                                                ? '共享工作台'
+                                                : '${focus.name} 的屏幕',
+                                            style: const TextStyle(
+                                              fontSize: 23,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          '${streams.length} 路屏幕共享中 · 点击画面可聚焦观看',
-                                          style: const TextStyle(
-                                            color: muted,
-                                            fontSize: 12,
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            '${streams.length} 路屏幕共享中 · 点击画面可聚焦观看',
+                                            style: const TextStyle(
+                                              color: muted,
+                                              fontSize: 12,
+                                            ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                else
-                                  const Spacer(),
-                                if (!wide)
-                                  IconButton(
-                                    onPressed: () => showModalBottomSheet(
-                                      context: context,
-                                      showDragHandle: true,
-                                      builder: (_) => SizedBox(
-                                        height: 420,
-                                        child: _members(),
+                                        ],
                                       ),
+                                    )
+                                  else
+                                    const Spacer(),
+                                  if (!wide)
+                                    IconButton(
+                                      onPressed: () => showModalBottomSheet(
+                                        context: context,
+                                        showDragHandle: true,
+                                        builder: (_) => SizedBox(
+                                          height: 420,
+                                          child: _members(),
+                                        ),
+                                      ),
+                                      tooltip: '查看房间成员',
+                                      icon: const Icon(Icons.people_outline),
                                     ),
-                                    tooltip: '查看房间成员',
-                                    icon: const Icon(Icons.people_outline),
-                                  ),
-                                if (focus != null)
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        setState(() => _focused = null),
-                                    icon: const Icon(
-                                      Icons.grid_view_rounded,
-                                      size: 16,
+                                  if (focus != null)
+                                    OutlinedButton.icon(
+                                      onPressed: () =>
+                                          setState(() => _focused = null),
+                                      icon: const Icon(
+                                        Icons.grid_view_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('返回画廊'),
                                     ),
-                                    label: const Text('返回画廊'),
-                                  ),
-                                if (streams.isNotEmpty && focus == null && wide)
-                                  const StatusPill('画廊视图', color: muted),
-                              ],
-                            ),
-                            const SizedBox(height: 24),
-                            Expanded(
-                              child: streams.isEmpty
-                                  ? _empty()
-                                  : focus != null
-                                  ? _tile(focus, focused: true)
-                                  : _gallery(streams),
-                            ),
-                          ],
+                                  if (streams.isNotEmpty &&
+                                      focus == null &&
+                                      wide)
+                                    const StatusPill('画廊视图', color: muted),
+                                ],
+                              ),
+                              const SizedBox(height: 24),
+                              Expanded(
+                                child: streams.isEmpty
+                                    ? _empty()
+                                    : focus != null
+                                    ? _tile(focus, focused: true)
+                                    : _gallery(streams),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              _toolbar(constraints.maxWidth),
-            ],
-          );
-        },
+                _toolbar(constraints.maxWidth),
+              ],
+            );
+          },
+        ),
       ),
     ),
   );
-
   Widget _header() => SizedBox(
     height: appHeaderHeight,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: appWindowInset),
       child: Row(
         children: [
-          const Brand(),
+          if (MediaQuery.sizeOf(context).width >= 600)
+            const Brand()
+          else
+            const AppLogo(size: 32),
           const SizedBox(width: 24),
           Expanded(
             child: Text(
@@ -470,118 +491,128 @@ class _RoomState extends State<Room> {
     );
   }
 
-  Widget _toolbar(double width) => Container(
-    padding: EdgeInsets.symmetric(
-      horizontal: width >= 1000 ? 28 : 16,
-      vertical: 16,
-    ),
-    decoration: const BoxDecoration(
-      color: Color(0xFF151A29),
-      border: Border(top: BorderSide(color: line)),
-    ),
-    child: Row(
+  Widget _toolbar(double width) {
+    final address = Row(
       children: [
-        Expanded(
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(
-                  s.address,
-                  key: const ValueKey('room-address'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: '复制房间地址',
-                onPressed: _copyAddress,
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
-                ),
-                padding: const EdgeInsets.all(8),
-                icon: Icon(
-                  Icons.copy_outlined,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(width: 8),
-              StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        PopupMenuButton<ShareQuality>(
-          color: const Color(0xFF20253A),
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: line),
-          ),
-          clipBehavior: Clip.antiAlias,
-          initialValue: _quality,
-          enabled: !s.sharing && !s.mediaBusy,
-          tooltip: s.sharing ? '停止后可修改画质' : '共享画质',
-          onSelected: (v) => setState(() => _quality = v),
-          itemBuilder: (_) => [
-            for (final quality in ShareQuality.values)
-              PopupMenuItem(
-                value: quality,
-                child: Text('${quality.label}  ·  ${quality.detail}'),
-              ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                const Icon(Icons.tune_rounded, size: 17, color: muted),
-                const SizedBox(width: 8),
-                Text(
-                  _quality.label,
-                  style: const TextStyle(fontSize: 12, color: muted),
-                ),
-                const SizedBox(width: 5),
-                const Icon(Icons.expand_more, size: 16, color: muted),
-              ],
+        Flexible(
+          child: Text(
+            s.address,
+            key: const ValueKey('room-address'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontSize: 14,
             ),
           ),
         ),
-        const SizedBox(width: 12),
-        FilledButton.icon(
-          key: const ValueKey('share-screen'),
-          style: _actionStyle(destructive: s.sharing),
-          onPressed: s.mediaBusy || _picking
-              ? null
-              : s.sharing
-              ? s.stopSharing
-              : _share,
-          icon: s.mediaBusy
-              ? const SizedBox(
-                  width: 17,
-                  height: 17,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(
-                  s.sharing
-                      ? Icons.stop_circle_outlined
-                      : Icons.screen_share_outlined,
-                  size: 19,
-                ),
-          label: Text(
-            s.mediaBusy
-                ? '正在处理…'
-                : s.sharing
-                ? '停止共享'
-                : '共享我的屏幕',
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: '复制房间地址',
+          onPressed: _copyAddress,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          padding: const EdgeInsets.all(8),
+          icon: Icon(
+            Icons.copy_outlined,
+            size: 16,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
+        const SizedBox(width: 8),
+        if (width >= 650)
+          StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true),
       ],
-    ),
-  );
+    );
+    final quality = PopupMenuButton<ShareQuality>(
+      color: const Color(0xFF20253A),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      initialValue: _quality,
+      enabled: !s.sharing && !s.mediaBusy,
+      tooltip: s.sharing ? '停止后可修改画质' : '共享画质',
+      onSelected: (v) => setState(() => _quality = v),
+      itemBuilder: (_) => [
+        for (final quality in ShareQuality.values)
+          PopupMenuItem(
+            value: quality,
+            child: Text('${quality.label}  ·  ${quality.detail}'),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Row(
+          children: [
+            const Icon(Icons.tune_rounded, size: 17, color: muted),
+            const SizedBox(width: 8),
+            Text(
+              _quality.label,
+              style: const TextStyle(fontSize: 12, color: muted),
+            ),
+            const SizedBox(width: 5),
+            const Icon(Icons.expand_more, size: 16, color: muted),
+          ],
+        ),
+      ),
+    );
+    final share = FilledButton.icon(
+      key: const ValueKey('share-screen'),
+      style: _actionStyle(destructive: s.sharing),
+      onPressed: s.mediaBusy || _picking
+          ? null
+          : s.sharing
+          ? s.stopSharing
+          : _share,
+      icon: s.mediaBusy
+          ? const SizedBox(
+              width: 17,
+              height: 17,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              s.sharing
+                  ? Icons.stop_circle_outlined
+                  : Icons.screen_share_outlined,
+              size: 19,
+            ),
+      label: Text(
+        s.mediaBusy
+            ? '正在处理…'
+            : s.sharing
+            ? '停止共享'
+            : '共享我的屏幕',
+      ),
+    );
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: width >= 1000 ? 28 : 16,
+        vertical: 16,
+      ),
+      decoration: const BoxDecoration(
+        color: Color(0xFF151A29),
+        border: Border(top: BorderSide(color: line)),
+      ),
+
+      child: width < 600
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                address,
+                Row(children: [quality, const Spacer(), share]),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: address),
+                const SizedBox(width: 12),
+                quality,
+                const SizedBox(width: 12),
+                share,
+              ],
+            ),
+    );
+  }
 }

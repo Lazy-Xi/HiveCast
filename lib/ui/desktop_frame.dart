@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:ffi' show Pointer, Void;
 
@@ -101,6 +102,7 @@ class _DesktopFrameState extends State<DesktopFrame>
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      if (Platform.isAndroid) return widget.child;
       // Windows may report a tiny client area while minimized. Avoid laying out
       // a full title bar and workspace in that transient native geometry.
       if (constraints.maxHeight < 36 || constraints.maxWidth < 320) {

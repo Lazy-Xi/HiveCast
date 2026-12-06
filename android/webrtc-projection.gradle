@@ -1,0 +1,31 @@
+// flutter_webrtc 1.7.0 receives Android's projection-stop callback but does not
+// forward it to Dart. Build a patched copy without changing the shared Pub cache.
+project(':flutter_webrtc') {
+    plugins.withId('com.android.library') {
+        def generated = layout.buildDirectory.dir('generated/hivecast-webrtc/java')
+        def prepare = tasks.register('prepareHiveCastWebRtc', Sync) {
+            def captureSource = file('src/main/java/com/cloudwebrtc/webrtc/GetUserMediaImpl.java')
+            doFirst {
+                if (captureSource.getText('UTF-8').readLines().count { it.trim() == 'super.onStop();' } != 1) {
+                    throw new GradleException('Review the flutter_webrtc MediaProjection stop callback before upgrading.')
+                }
+            }
+            from('src/main/java')
+            into(generated)
+            filesMatching('**/GetUserMediaImpl.java') {
+                filter { line ->
+                    if (line.trim() == 'super.onStop();') {
+                        return line + '\n' +
+                            '                                Intent stopped = new Intent();\n' +
+                            '                                stopped.setClassName(applicationContext, applicationContext.getPackageName() + ".ProjectionStoppedReceiver");\n' +
+                            '                                stopped.putExtra("streamId", mediaStream.getId());\n' +
+                            '                                applicationContext.sendBroadcast(stopped);'
+                    }
+                    return line
+                }
+            }
+        }
+        android.sourceSets.main.java.setSrcDirs([generated])
+        tasks.named('preBuild').configure { dependsOn(prepare) }
+    }
+}

@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../core/android_platform.dart';
 import '../core/protocol.dart';
 
 enum ShareQuality {
@@ -64,14 +67,34 @@ class MediaHub {
   RTCVideoRenderer? rendererFor(String id) =>
       id == selfId ? localRenderer : _links['$id:$selfId']?.renderer;
 
-  Future<void> start(DesktopCapturerSource source, ShareQuality quality) async {
+  bool _projectionService = false;
+  ShareQuality _quality = ShareQuality.balanced;
+
+  Future<void> start(
+    DesktopCapturerSource? source,
+    ShareQuality quality,
+  ) async {
     MediaStream? stream;
     RTCVideoRenderer? renderer;
+    String? stoppedStream;
     try {
+      if (Platform.isAndroid) {
+        if (!await Helper.requestCapturePermission() || _closed) return;
+        await androidPlatform.invokeMethod<void>('startProjectionService');
+        _projectionService = true;
+        androidPlatform.setMethodCallHandler((call) async {
+          if (call.method == 'projectionStopped') {
+            stoppedStream = call.arguments as String?;
+            if (localStream != null && localStream!.id == stoppedStream) {
+              onCaptureEnded();
+            }
+          }
+        });
+      }
       stream = await navigator.mediaDevices.getDisplayMedia({
         'audio': false,
         'video': {
-          'deviceId': {'exact': source.id},
+          if (source != null) 'deviceId': {'exact': source.id},
           'mandatory': {
             'width': quality.width,
             'height': quality.height,
@@ -95,6 +118,8 @@ class MediaHub {
       );
       renderer.onFirstFrameRendered = null;
       if (_closed) throw StateError('房间已断开');
+      if (stoppedStream == stream.id) throw StateError('系统已停止录屏');
+      _quality = quality;
       localStream = stream;
       localRenderer = renderer;
       generation = newId();
@@ -106,8 +131,16 @@ class MediaHub {
       }
       await stream?.dispose();
       await renderer?.dispose();
+      await _stopProjectionService();
       rethrow;
     }
+  }
+
+  Future<void> _stopProjectionService() async {
+    if (!_projectionService) return;
+    _projectionService = false;
+    androidPlatform.setMethodCallHandler(null);
+    await androidPlatform.invokeMethod<void>('stopProjectionService');
   }
 
   Future<void> stop() async {
@@ -123,6 +156,7 @@ class MediaHub {
     await localRenderer?.dispose();
     localRenderer = null;
     await stream?.dispose();
+    await _stopProjectionService();
     final outgoing = _links.entries
         .where((e) => e.value.publisher == selfId)
         .toList();
@@ -161,7 +195,25 @@ class MediaHub {
         try {
           final link = await _create(selfId, m.id, generation);
           for (final track in localStream!.getVideoTracks()) {
-            await link.peer.addTrack(track, localStream!);
+            final sender = await link.peer.addTrack(track, localStream!);
+            if (Platform.isAndroid) {
+              // Android captures at device resolution. Limit the outgoing video
+              // while keeping the screen aspect ratio in both orientations.
+              final params = sender.parameters;
+              final width = localRenderer!.videoWidth;
+              final height = localRenderer!.videoHeight;
+              final scale = math.max(
+                math.max(width, height) / _quality.width,
+                math.min(width, height) / _quality.height,
+              );
+              for (final encoding in params.encodings ?? <RTCRtpEncoding>[]) {
+                encoding.maxFramerate = _quality.fps;
+                encoding.scaleResolutionDownBy = math.max(1.0, scale);
+              }
+              if (params.encodings?.isNotEmpty == true) {
+                await sender.setParameters(params);
+              }
+            }
           }
           final offer = await link.peer.createOffer({
             'offerToReceiveAudio': false,

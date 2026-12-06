@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart'
     show LicenseRegistry, LicenseEntryWithLineBreaks;
@@ -20,11 +22,11 @@ Future<void> main() async {
   });
   runApp(const _StartupApp());
   await WidgetsBinding.instance.endOfFrame;
-  final desktop = await DesktopWindow.attach();
+  final desktop = Platform.isAndroid ? null : await DesktopWindow.attach();
   final settings = await AppSettings.load();
   runApp(HiveCastApp(desktop: desktop, settings: settings));
-  desktop.window.show();
-  desktop.window.focus();
+  desktop?.window.show();
+  desktop?.window.focus();
 }
 
 class _StartupApp extends StatelessWidget {

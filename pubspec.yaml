@@ -1,5 +1,5 @@
 name: hivecast
-description: "HiveCast — Windows LAN screen sharing workspace."
+description: "HiveCast — LAN screen sharing for Windows, Linux and Android."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

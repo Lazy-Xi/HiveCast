@@ -82,7 +82,13 @@ class LocalAddress {
           octets[0] == 10 ||
           (octets[0] == 192 && octets[1] == 168) ||
           (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31);
-      return (virtual ? 100 : 0) + (private ? 0 : 10);
+      final wifi =
+          Platform.isAndroid &&
+          RegExp(
+            r'^wlan\d+$',
+            caseSensitive: false,
+          ).hasMatch(address.interfaceName);
+      return (virtual ? 100 : 0) + (private ? 0 : 10) - (wifi ? 1 : 0);
     }
 
     addresses.sort((a, b) => priority(a).compareTo(priority(b)));
