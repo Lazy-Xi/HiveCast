@@ -106,7 +106,7 @@ class HiveCastAppState extends State<HiveCastApp> {
 
   Future<bool> _close() async {
     await settings.flush();
-    if (!_exiting && _tray?.available == true) {
+    if (!_exiting && await _tray?.canHideWindow() == true) {
       widget.desktop?.window.hide();
       return false;
     }

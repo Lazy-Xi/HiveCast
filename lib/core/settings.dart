@@ -24,10 +24,12 @@ class AppSettings extends ChangeNotifier {
 
   static Future<AppSettings> load({File? file}) async {
     final settings = AppSettings.memory();
-    final root =
-        Platform.environment['APPDATA'] ??
-        Platform.environment['LOCALAPPDATA'] ??
-        Directory.systemTemp.path;
+    final root = Platform.isLinux
+        ? Platform.environment['XDG_CONFIG_HOME'] ??
+              '${Platform.environment['HOME']}/.config'
+        : Platform.environment['APPDATA'] ??
+              Platform.environment['LOCALAPPDATA'] ??
+              Directory.systemTemp.path;
     settings._file =
         file ??
         File(

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:tray_manager/tray_manager.dart' as native;
 
 import '../core/app_info.dart';
@@ -14,6 +15,13 @@ class TrayService {
   final List<native.MenuItem> _items = [];
   bool _registered = false;
   bool get available => _registered;
+  Future<bool> canHideWindow() async {
+    if (!_registered || !Platform.isLinux) return _registered;
+    return await const MethodChannel('hivecast/window')
+            .invokeMethod<bool>('hasTrayHost') ??
+        false;
+  }
+
   String? get identifier => _tray?.identifier;
 
   void start() {

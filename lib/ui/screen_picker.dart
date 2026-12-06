@@ -95,7 +95,7 @@ class _ScreenPickerState extends State<ScreenPicker> {
                   : _sources!.isEmpty
                   ? const Padding(
                       padding: EdgeInsets.all(32),
-                      child: Text('没有找到可共享的显示器，请确认当前是可交互的 Windows 桌面。'),
+                      child: Text('没有找到可共享的显示器，请在已登录的图形桌面中重试。'),
                     )
                   : SingleChildScrollView(
                       child: LayoutBuilder(

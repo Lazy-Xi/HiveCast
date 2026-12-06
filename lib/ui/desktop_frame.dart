@@ -7,7 +7,7 @@ import 'package:window_manager/window_manager.dart' as native;
 
 import 'style.dart';
 
-/// Explicitly binds to our Flutter runner's HWND, never the foreground app.
+/// Binds to the native window created by this Flutter runner.
 class DesktopWindow {
   DesktopWindow._(this.window);
   final native.Window window;

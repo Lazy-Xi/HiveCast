@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+flutter build linux --release "$@"
+bundle="build/linux/$arch/release/bundle"
+test -x "$bundle/hivecast"
+mkdir -p dist
+stage=$(mktemp -d dist/.linux-package.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+tar -C "$bundle" -czf "$stage/payload" .
+digest=$(sha256sum "$stage/payload" | cut -d' ' -f1)
+output="$stage/HiveCast-Linux-$arch.run"
+printf '#!/bin/sh\nset -eu\ndigest=%s\n' "$digest" > "$output"
+cat >> "$output" <<'LAUNCHER'
+umask 077
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/icu.lazyxi.hivecast
+target=$cache/$digest
+if [ ! -x "$target/hivecast" ]; then
+  mkdir -p "$cache"
+  stage=$(mktemp -d "$cache/.extract.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  line=$(awk '/^__HIVECAST_ARCHIVE__$/ {print NR+1; exit}' "$0")
+  tail -n +"$line" "$0" > "$stage/payload"
+  (cd "$stage" && printf '%s  payload\n' "$digest" | sha256sum -c --status)
+  mkdir "$stage/app"
+  tar -xzf "$stage/payload" -C "$stage/app"
+  mv -T "$stage/app" "$target" 2>/dev/null || test -x "$target/hivecast"
+  rm -rf -- "$stage"
+  trap - EXIT
+fi
+exec "$target/hivecast" "$@"
+__HIVECAST_ARCHIVE__
+LAUNCHER
+cat "$stage/payload" >> "$output"
+chmod 755 "$output"
+mv -f "$output" dist/
+echo "dist/HiveCast-Linux-$arch.run"
