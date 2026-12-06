@@ -237,7 +237,12 @@ class _RoomState extends State<Room> {
           itemBuilder: (context, i) {
             final member = s.members[i];
             final me = member.id == s.selfId;
-            final error = s.media?.errors[member.id];
+            final outgoing = s.media?.errors[(s.selfId, member.id)];
+            final incoming = s.media?.errors[(member.id, s.selfId)];
+            final messages = [
+              if (outgoing != null) '发送：$outgoing',
+              if (incoming != null) '接收：$incoming',
+            ];
             return Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -278,13 +283,14 @@ class _RoomState extends State<Room> {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          error ??
-                              '${member.id == s.hostId ? '主机 · ' : ''}${member.sharing ? '正在共享' : '仅观看'}',
-                          maxLines: 2,
+                          messages.isNotEmpty
+                              ? messages.join('\n')
+                              : '${member.id == s.hostId ? '主机 · ' : ''}${member.sharing ? '正在共享' : '仅观看'}',
+                          maxLines: messages.isEmpty ? 2 : null,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 10,
-                            color: error != null
+                            color: messages.isNotEmpty
                                 ? const Color(0xFFFFCE91)
                                 : member.sharing
                                 ? mint
@@ -363,7 +369,7 @@ class _RoomState extends State<Room> {
 
   Widget _tile(Member member, {bool focused = false}) {
     final renderer = s.media?.rendererFor(member.id);
-    final error = s.media?.errors[member.id];
+    final error = s.media?.errors[(member.id, s.selfId)];
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(

@@ -54,7 +54,7 @@ class MediaHub {
   final void Function() changed;
   final void Function() onCaptureEnded;
   final Map<String, _Link> _links = {};
-  final Map<String, String> errors = {};
+  final Map<(String, String), String> errors = {};
   MediaStream? localStream;
   RTCVideoRenderer? localRenderer;
   String generation = '';
@@ -114,6 +114,7 @@ class MediaHub {
     final stream = localStream;
     localStream = null;
     generation = '';
+    errors.removeWhere((route, _) => route.$1 == selfId);
     for (final track in stream?.getTracks() ?? <MediaStreamTrack>[]) {
       track.onEnded = null;
       await track.stop();
@@ -135,6 +136,9 @@ class MediaHub {
   Future<void> sync(List<Member> members) async {
     if (_closed) return;
     final byId = {for (final m in members) m.id: m};
+    errors.removeWhere(
+      (route, _) => !byId.containsKey(route.$1) || !byId.containsKey(route.$2),
+    );
     for (final entry in _links.entries.toList()) {
       final link = entry.value;
       final source = byId[link.publisher];
@@ -143,7 +147,10 @@ class MediaHub {
           !source.sharing ||
           source.generation != link.generation) {
         _links.remove(entry.key);
-        errors.remove(link.publisher);
+        errors.remove((
+          link.publisher,
+          link.publisher == selfId ? link.other : selfId,
+        ));
         await link.close();
       }
     }
@@ -163,7 +170,7 @@ class MediaHub {
           await link.peer.setLocalDescription(offer);
           _relay(link, 'offer', offer.toMap());
         } catch (_) {
-          errors[m.id] = '无法建立发送连接，可停止后重新共享';
+          errors[(selfId, m.id)] = '无法建立发送连接，可停止后重新共享';
         }
       }
     }
@@ -192,21 +199,25 @@ class MediaHub {
       throw StateError('房间已关闭');
     }
     final link = _Link(pc, publisher, other, version);
-    _links['$publisher:${publisher == selfId ? other : selfId}'] = link;
+    final receiver = publisher == selfId ? other : selfId;
+    final route = (publisher, receiver);
+    final key = '$publisher:$receiver';
+    _links[key] = link;
+    errors.remove(route);
     if (publisher != selfId) {
       final renderer = RTCVideoRenderer();
       await renderer.initialize();
       link.renderer = renderer;
       link.watchdog = Timer(const Duration(seconds: 20), () {
-        if (_closed || renderer.videoWidth > 0) return;
-        errors[publisher] = '未收到画面，请检查双方防火墙与网络，或重新加入';
+        if (_closed || _links[key] != link || renderer.videoWidth > 0) return;
+        errors[route] = '未收到画面，请检查双方防火墙与网络，或重新加入';
         changed();
       });
       pc.onTrack = (event) {
-        if (_closed || event.streams.isEmpty) return;
+        if (_closed || _links[key] != link || event.streams.isEmpty) return;
         link.remoteStream = event.streams.first;
         renderer.srcObject = event.streams.first;
-        errors.remove(publisher);
+        errors.remove(route);
         changed();
       };
     }
@@ -216,15 +227,15 @@ class MediaHub {
       }
     };
     pc.onConnectionState = (state) {
-      final id = publisher == selfId ? other : publisher;
+      if (_closed || _links[key] != link) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        errors[id] = '画面连接失败，请检查防火墙或重新加入房间';
+        errors[route] = '画面连接失败，请检查防火墙或重新加入房间';
       } else if (state ==
           RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
-        errors[id] = '网络波动，正在等待画面连接恢复';
+        errors[route] = '网络波动，正在等待画面连接恢复';
       } else if (state ==
           RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        errors.remove(id);
+        errors.remove(route);
       }
       changed();
     };
