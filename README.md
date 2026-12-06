@@ -4,16 +4,21 @@
 
 # HiveCast
 
-HiveCast 让同一局域网里的多台电脑同时共享屏幕。一台电脑创建房间，其他人输入主机地址即可加入。每个人都可以只看、共享自己的显示器，或在画廊中点开某一路画面。房间直接运行在创建者的电脑上，无需另行部署服务器。
+[![支持 Windows、Linux 和 Android](https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20Android-635B9E)](#启动应用)
+[![Flutter 3.50.1](https://img.shields.io/badge/Flutter-3.50.1-02569B?logo=flutter&logoColor=white)](#从源码构建)
+[![WebRTC 点对点传输](https://img.shields.io/badge/WebRTC-点对点传输-287A68?logo=webrtc&logoColor=white)](#画质与网络)
+
+HiveCast 让同一局域网里的多台电脑和 Android 设备同时共享屏幕。一台设备创建房间，其他人输入主机地址即可加入。每个人都可以只看、共享自己的显示器，或在画廊中点开某一路画面。房间直接运行在创建者的设备上，无需另行部署服务器。
 
 ![HiveCast 连接大厅，可输入主机地址加入房间，也可切换到创建房间](docs/images/lobby.png)
 
 ## 启动应用
 
-每台参与的电脑都需要运行 HiveCast。按系统选择对应的 x64 文件，本地打包产物位于 `dist/`。
+每台参与设备都需要运行 HiveCast。按系统选择安装包，本地打包产物位于 `dist/`。
 
 | 系统 | 文件 | 启动方式 |
 | --- | --- | --- |
+| Android | `HiveCast-Android.apk` | 将 APK 安装到手机或平板，连接房主所在的局域网。 |
 | Windows | `HiveCast-Windows-x64.exe` | 双击运行。首次启动会解压内置组件，后续启动复用缓存。 |
 | Windows | `HiveCast-Windows-x64.zip` | 完整解压，在解压目录运行 `hivecast.exe`。 |
 | Linux 桌面 | `HiveCast-Linux-x64.run` | 在文件所在目录执行下面两行命令。首次运行会校验并解压应用。 |
@@ -29,7 +34,7 @@ chmod +x HiveCast-Linux-x64.run
 
 1. **创建房间。** 一人选择「创建房间」，选中伙伴能访问的 Wi-Fi 或以太网 IPv4 地址，按需修改房间名称。进入房间后，点击「复制房间地址」，把地址发给伙伴。
 2. **加入房间。** 其他人在各自的 HiveCast 中选择「加入房间」，粘贴地址并加入。例如，主机地址为 `192.168.1.20` 时，使用默认端口只需填写这个 IP。
-3. **选择显示器。** 加入后默认只观看。点击「共享我的屏幕」，从预览中选择一块显示器。多人可以同时共享，点击画面可聚焦观看，按 Esc 返回画廊。
+3. **选择显示器。** 加入后默认只观看。点击「共享我的屏幕」，桌面端从预览中选择显示器，Android 端按系统提示选择共享内容并授权。多人可以同时共享，点击画面可聚焦观看，桌面按 Esc、Android 按系统返回键回到画廊。
 4. **结束共享。** 点击「停止共享」后仍能观看其他人的画面。「离开房间」仅退出自己的设备，房主点击「结束房间」会断开所有成员。
 
 支持系统托盘的桌面可以关闭窗口并继续共享，再从托盘恢复窗口或选择「退出 HiveCast」。设备名称可在大厅右上角修改，应用会记住设备名称与自定义房间名称。
@@ -48,6 +53,8 @@ HiveCast 通过 WebRTC 将显示器画面直接发送给每位观看者。共享
 
 请在可信局域网内使用。知道地址且能连通主机的设备即可加入。当前房间没有密码，WebSocket 信令以明文传输，WebRTC 媒体流使用加密传输。
 
+Android 切换到其他应用后，屏幕共享由前台服务维持。可从系统投屏控件或房间的「停止共享」结束本次录屏。重新开始时会再次请求授权。
+
 ## 从源码构建
 
 项目使用 Flutter 3.50.1 和 Dart 3.14.0。Windows 需要 Visual Studio 的 C++ 桌面开发工具链及 CMake。Linux 需要 Clang、CMake、Ninja、pkg-config，以及 GTK 3、Xi、PulseAudio 和 libstdc++ 开发文件。首次构建还会下载 WebRTC 原生库。
@@ -64,6 +71,8 @@ flutter test
 | --- | --- | --- |
 | 启动开发版 | `flutter run -d windows` | `flutter run -d linux` |
 | 构建发布文件到 `dist/` | `.\scripts\package.ps1` | `bash scripts/package_linux.sh` |
+
+Android 构建需要 Android SDK。运行 `flutter build apk --release` 生成通用 APK，Windows 下也可运行 `.\scripts\package_android.ps1` 输出到 `dist/HiveCast-Android.apk`。当前本地侧载包使用开发机调试签名，最低支持 Android 7.0（API 24），目标 SDK 为 36。
 
 推送后发布 GitHub Release 时，标签应指向本次构建的提交。将 Windows 单文件、Windows ZIP 和已验证的 Linux 单文件作为附件，并在发布说明中列出实测发行版。
 
