@@ -49,7 +49,7 @@ class MediaHub {
     required this.changed,
     required this.onCaptureEnded,
   });
-  final String selfId;
+  String selfId;
   final void Function(Map<String, dynamic>) send;
   final void Function() changed;
   final void Function() onCaptureEnded;
@@ -298,6 +298,13 @@ class MediaHub {
         link.pending.add(candidate);
       }
     }
+  }
+
+  Future<void> resetConnections() async {
+    final links = _links.values.toList();
+    _links.clear();
+    errors.clear();
+    await Future.wait(links.map((link) => link.close()));
   }
 
   Future<void> close() async {

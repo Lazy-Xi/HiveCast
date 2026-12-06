@@ -512,7 +512,7 @@ class _RoomState extends State<Room> {
                 ),
               ),
               const SizedBox(width: 8),
-              const StatusPill('已连接', dot: true),
+              StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true),
             ],
           ),
         ),

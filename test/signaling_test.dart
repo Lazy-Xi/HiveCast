@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hivecast/core/protocol.dart';
 import 'package:hivecast/core/signaling_server.dart';
+import 'package:hivecast/session/session_controller.dart';
 
 class Client {
   Client(this.socket) {
@@ -131,7 +132,7 @@ void main() {
     expect(viewer.messages.where((m) => m['type'] == 'relay').length, 1);
   });
 
-  test('member leaves; host disconnect ends room', () async {
+  test('member leaves; explicit room shutdown notifies guests', () async {
     final host = await join('host', host: true);
     final viewer = await join('viewer');
     await host.waitFor(
@@ -143,8 +144,76 @@ void main() {
       (m) => m['type'] == 'members' && (m['members'] as List).length == 1,
     );
     final other = await join('other');
-    await host.socket.close();
+    await server.close();
     await other.waitFor((m) => m['type'] == 'server-closing');
+  });
+
+  test('host loss migrates survivors, accepts a late join and preserves explicit end', () async {
+    final host = await join('host', host: true);
+    final first = SessionController();
+    final second = SessionController();
+    final late = SessionController();
+    addTearDown(() async {
+      await late.leave();
+      await second.leave();
+      await first.leave();
+    });
+    Future<void> until(bool Function() condition) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 12));
+      while (!condition()) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('房间状态超时：${first.error} / ${second.error} / ${late.error}');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    await first.connect(
+      ip: '127.0.0.1',
+      port: server.port,
+      name: 'first',
+      create: false,
+    );
+    await host.waitFor((m) => m['backup']?['id'] == first.selfId);
+    await second.connect(
+      ip: '127.0.0.1',
+      port: server.port,
+      name: 'second',
+      create: false,
+    );
+    await until(() => first.members.length == 3 && second.members.length == 3);
+    final firstHub = first.media;
+    final secondHub = second.media;
+    await host.socket.close();
+    await until(
+      () =>
+          first.isHost &&
+          second.hostId == first.selfId &&
+          first.members.length == 2 &&
+          second.members.length == 2,
+    );
+    expect(first.media, same(firstHub));
+    expect(second.media, same(secondHub));
+    expect(second.roomName, '设计讨论');
+    expect(first.address, second.address);
+    final address = RoomAddress.tryParse(first.address)!;
+    await late.connect(
+      ip: address.ip,
+      port: address.port,
+      name: 'late',
+      create: false,
+    );
+    await until(() => second.members.length == 3);
+    await first.leave(reason: '模拟接替后的主机掉线');
+    await until(
+      () =>
+          second.isHost &&
+          late.hostId == second.selfId &&
+          second.members.length == 2,
+    );
+    await second.leave();
+    await until(() => !late.connected);
+    expect(late.error, contains('结束'));
   });
 
   test('bad version is rejected without killing room', () async {

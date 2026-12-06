@@ -5,7 +5,10 @@ import 'dart:io';
 import 'protocol.dart';
 
 class _Guest {
-  _Guest(this.socket);
+  _Guest(this.socket, this.ip);
+  final String ip;
+  String? backupInstance;
+  int? backupPort;
   final WebSocket socket;
   Member? member;
   Timer? deadline;
@@ -15,6 +18,7 @@ class _Guest {
 
 /// Owns membership and relays signaling only. No media passes through this server.
 class SignalingServer {
+  final instanceId = newId();
   HttpServer? _server;
   final Set<_Guest> _guests = {};
   String? _hostId;
@@ -43,13 +47,14 @@ class SignalingServer {
           await request.response.close();
           return;
         }
+        final ip = request.connectionInfo!.remoteAddress.address;
         final socket = await WebSocketTransformer.upgrade(request);
         if (_closing) {
           await socket.close(1008, '房间已结束');
           return;
         }
         socket.pingInterval = const Duration(seconds: 10);
-        final guest = _Guest(socket);
+        final guest = _Guest(socket, ip);
         _guests.add(guest);
         guest.deadline = Timer(
           const Duration(seconds: 5),
@@ -78,10 +83,29 @@ class SignalingServer {
       if (guest.member != null) guest.member!.toJson(),
   ];
 
+  Map<String, dynamic>? get _backup {
+    for (final guest in _guests) {
+      if (guest.member != null &&
+          guest.member!.id != _hostId &&
+          guest.backupPort != null) {
+        return {
+          'id': guest.member!.id,
+          'address': '${guest.ip}:${guest.backupPort}',
+          'instance': guest.backupInstance,
+        };
+      }
+    }
+    return null;
+  }
+
   void _broadcast() {
     for (final guest in _guests) {
       if (guest.member != null) {
-        _send(guest, {'type': 'members', 'members': _members});
+        _send(guest, {
+          'type': 'members',
+          'members': _members,
+          'backup': _backup,
+        });
       }
     }
   }
@@ -98,6 +122,9 @@ class SignalingServer {
         if (data['type'] != 'hello' || data['version'] != protocolVersion) {
           throw const FormatException('应用版本不兼容');
         }
+        if (data['instance'] != null && data['instance'] != instanceId) {
+          throw const FormatException('房间已更换');
+        }
         final name = data['name'];
         if (name is! String || name.trim().isEmpty || name.trim().length > 32) {
           throw const FormatException('设备名称需为 1–32 个字符');
@@ -109,6 +136,9 @@ class SignalingServer {
         guest.deadline?.cancel();
         _send(guest, {
           'type': 'welcome',
+          'localIp': guest.ip,
+          'instance': instanceId,
+          'backup': _backup,
           'selfId': guest.member!.id,
           'hostId': _hostId,
           'roomName': roomName,
@@ -119,6 +149,19 @@ class SignalingServer {
       }
       final member = guest.member!;
       switch (data['type']) {
+        case 'backup-ready':
+          final port = data['port'];
+          final instance = data['instance'];
+          if (port is! int ||
+              port < 1024 ||
+              port > 65535 ||
+              instance is! String ||
+              !RegExp(r'^[0-9a-f]{32}$').hasMatch(instance)) {
+            throw const FormatException('无效备用地址');
+          }
+          guest.backupPort = port;
+          guest.backupInstance = instance;
+          _broadcast();
         case 'sharing':
           final active = data['active'];
           final generation = data['generation'];
@@ -171,22 +214,22 @@ class SignalingServer {
   void _remove(_Guest guest) {
     guest.deadline?.cancel();
     if (!_guests.remove(guest) || _closing) return;
-    if (guest.member?.id == _hostId) {
-      unawaited(close());
+    if (guest.member != null && guest.member!.id == _hostId) {
+      unawaited(close(ended: false));
     } else {
       _broadcast();
     }
   }
 
-  Future<void> close() => _closeTask ??= _shutdown();
+  Future<void> close({bool ended = true}) => _closeTask ??= _shutdown(ended);
 
-  Future<void> _shutdown() async {
+  Future<void> _shutdown(bool ended) async {
     _closing = true;
     final guests = _guests.toList();
     _guests.clear();
     for (final guest in guests) {
       guest.deadline?.cancel();
-      _send(guest, {'type': 'server-closing'});
+      if (ended) _send(guest, {'type': 'server-closing'});
     }
     await Future.wait(guests.map((g) => g.socket.close(1001, '主机已结束会话')));
     await _server?.close(force: true);

@@ -89,8 +89,21 @@ void main() {
         expect(viewer.media!.localStream, isNull);
         await viewer.startSharing(sources.first, ShareQuality.smooth);
         await waitUntil(() => received(late, viewerId), '重新共享 generation 更新');
-        await host.leave();
-        await waitUntil(() => !viewer.connected && !late.connected, '主机退出结束房间');
+        final capture = viewer.media!.localStream;
+        await host.leave(reason: '模拟房主掉线');
+        await waitUntil(
+          () =>
+              viewer.isHost &&
+              late.hostId == viewer.selfId &&
+              received(late, viewer.selfId!),
+          '接替房主后恢复共享画面',
+        );
+        expect(viewer.media!.localStream, same(capture));
+        await viewer.leave();
+        await waitUntil(
+          () => !viewer.connected && !late.connected,
+          '新房主主动结束房间',
+        );
         expect(viewer.sharing, isFalse);
       } finally {
         await late.leave();
