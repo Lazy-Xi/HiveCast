@@ -1,0 +1,22 @@
+#include <windows.h>
+1 ICON "@ICON_RESOURCE@"
+101 RCDATA "@PAYLOAD_RESOURCE@"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904e4"
+    BEGIN
+      VALUE "FileDescription", "HiveCast portable launcher\0"
+      VALUE "ProductName", "HiveCast\0"
+      VALUE "OriginalFilename", "HiveCast.exe\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1252
+  END
+END

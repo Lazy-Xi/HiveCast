@@ -1,0 +1,184 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hivecast/core/protocol.dart';
+import 'package:hivecast/core/signaling_server.dart';
+
+class Client {
+  Client(this.socket) {
+    socket.listen((raw) {
+      messages.add(decodeMessage(raw));
+    }, onDone: () => closed = true);
+  }
+  final WebSocket socket;
+  final List<Map<String, dynamic>> messages = [];
+  bool closed = false;
+  String get id =>
+      messages.firstWhere((m) => m['type'] == 'welcome')['selfId'] as String;
+  void send(Map<String, dynamic> data) => socket.add(jsonEncode(data));
+  Future<Map<String, dynamic>> waitFor(
+    bool Function(Map<String, dynamic>) match,
+  ) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (DateTime.now().isBefore(deadline)) {
+      final found = messages.where(match).firstOrNull;
+      if (found != null) return found;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    throw StateError('等待信令超时: $messages');
+  }
+}
+
+void main() {
+  late SignalingServer server;
+  late List<Client> clients;
+  Future<Client> join(String name, {bool host = false}) async {
+    final c = Client(
+      await WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+    );
+    clients.add(c);
+    c.send({
+      'type': 'hello',
+      'version': 1,
+      'name': name,
+      if (host) 'hostToken': server.hostToken,
+    });
+    await c.waitFor((m) => m['type'] == 'welcome');
+    return c;
+  }
+
+  setUp(() async {
+    server = SignalingServer();
+    clients = [];
+    await server.start('127.0.0.1', 0, name: '设计讨论');
+  });
+  tearDown(() async {
+    for (final c in clients) {
+      await c.socket.close();
+    }
+    await server.close();
+  });
+
+  test('IPv4 validation and protocol shape', () {
+    expect(RoomAddress.tryParse('192.168.1.12:45900')?.port, 45900);
+    expect(RoomAddress.tryParse('192.168.1.12')?.port, defaultPort);
+    expect(RoomAddress.tryParse('192.168.1.12:abc'), isNull);
+    expect(isIPv4('192.168.1.20'), isTrue);
+    for (final value in ['0.0.0.0', '999.1.1.1', '::1', 'hello', '224.0.0.1']) {
+      expect(isIPv4(value), isFalse);
+    }
+    expect(() => decodeMessage('[1]'), throwsFormatException);
+    expect(() => decodeMessage({'type': 'hello'}), throwsFormatException);
+  });
+
+  test(
+    'no member cap: twelve clients join with authoritative membership',
+    () async {
+      final host = await join('host', host: true);
+      for (var i = 0; i < 11; i++) {
+        await join('device $i');
+      }
+      final snapshot = await host.waitFor(
+        (m) => m['type'] == 'members' && (m['members'] as List).length == 12,
+      );
+      final members = snapshot['members'] as List;
+      expect(members.map((m) => (m as Map)['id']).toSet().length, 12);
+      expect(clients.last.messages.first['hostId'], host.id);
+      expect(members.every((m) => (m as Map)['sharing'] == false), isTrue);
+    },
+  );
+
+  test('late join sees sharing; relay sender is authoritative; stale generation is dropped', () async {
+    final host = await join('host', host: true);
+    host.send({'type': 'sharing', 'active': true, 'generation': 'g1'});
+    await host.waitFor(
+      (m) =>
+          m['type'] == 'members' &&
+          (m['members'] as List).any((v) => (v as Map)['sharing'] == true),
+    );
+    final viewer = await join('viewer');
+    final welcome = viewer.messages.first;
+    expect(welcome['roomName'], '设计讨论');
+    expect(((welcome['members'] as List).first as Map)['generation'], 'g1');
+    host.send({
+      'type': 'relay',
+      'from': 'spoof',
+      'to': viewer.id,
+      'publisher': host.id,
+      'generation': 'g1',
+      'kind': 'offer',
+      'payload': {'sdp': 'test', 'type': 'offer'},
+    });
+    final offer = await viewer.waitFor((m) => m['type'] == 'relay');
+    expect(offer['from'], host.id);
+    host.send({'type': 'sharing', 'active': false, 'generation': ''});
+    await host.waitFor(
+      (m) =>
+          m['type'] == 'members' &&
+          (m['members'] as List).length == 2 &&
+          (m['members'] as List).every((v) => (v as Map)['sharing'] == false),
+    );
+    host.send({
+      'type': 'relay',
+      'to': viewer.id,
+      'publisher': host.id,
+      'generation': 'g1',
+      'kind': 'offer',
+      'payload': {'sdp': 'stale'},
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(viewer.messages.where((m) => m['type'] == 'relay').length, 1);
+  });
+
+  test('member leaves; host disconnect ends room', () async {
+    final host = await join('host', host: true);
+    final viewer = await join('viewer');
+    await host.waitFor(
+      (m) => m['type'] == 'members' && (m['members'] as List).length == 2,
+    );
+    host.messages.clear();
+    await viewer.socket.close();
+    await host.waitFor(
+      (m) => m['type'] == 'members' && (m['members'] as List).length == 1,
+    );
+    final other = await join('other');
+    await host.socket.close();
+    await other.waitFor((m) => m['type'] == 'server-closing');
+  });
+
+  test('bad version is rejected without killing room', () async {
+    await join('host', host: true);
+    final bad = Client(
+      await WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+    );
+    clients.add(bad);
+    bad.send({'type': 'hello', 'version': 999, 'name': 'bad'});
+    expect(
+      (await bad.waitFor((m) => m['type'] == 'error'))['message'],
+      contains('版本'),
+    );
+    await join('healthy');
+  });
+
+  test('watcher cannot issue offers for another publisher', () async {
+    final host = await join('host', host: true);
+    final viewer = await join('viewer');
+    host.send({'type': 'sharing', 'active': true, 'generation': 'g1'});
+    await viewer.waitFor(
+      (m) =>
+          m['type'] == 'members' &&
+          (m['members'] as List).any((v) => (v as Map)['sharing'] == true),
+    );
+    viewer.send({
+      'type': 'relay',
+      'to': host.id,
+      'publisher': host.id,
+      'generation': 'g1',
+      'kind': 'offer',
+      'payload': {'sdp': 'spoof'},
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(host.messages.where((m) => m['type'] == 'relay'), isEmpty);
+  });
+}
