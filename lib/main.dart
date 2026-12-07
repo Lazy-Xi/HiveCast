@@ -34,7 +34,8 @@ class _StartupApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: appTheme,
+    theme: lightTheme,
+    darkTheme: appTheme,
     home: const Scaffold(
       body: Center(
         child: Column(
@@ -128,7 +129,8 @@ class HiveCastAppState extends State<HiveCastApp> {
   Widget build(BuildContext context) => MaterialApp(
     title: 'HiveCast · 局域网屏幕共享',
     debugShowCheckedModeBanner: false,
-    theme: appTheme,
+    theme: lightTheme,
+    darkTheme: appTheme,
     navigatorKey: navigator,
     home: AnimatedBuilder(
       animation: changes,
@@ -137,14 +139,17 @@ class HiveCastAppState extends State<HiveCastApp> {
           desktop: widget.desktop,
           onClose: _close,
           child: Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFF16192C),
-                  Color(0xFF0B0E18),
-                  Color(0xFF121325),
+                  Color.alphaBlend(
+                    brandAmber.withValues(alpha: .065),
+                    context.colors.surface,
+                  ),
+                  context.colors.surface,
+                  context.colors.surfaceContainerLow,
                 ],
               ),
             ),

@@ -213,9 +213,9 @@ class _LobbyState extends State<Lobby> {
     key: const ValueKey('connection-panel'),
     padding: padding,
     decoration: BoxDecoration(
-      color: panel.withValues(alpha: .65),
+      color: context.colors.surface.withValues(alpha: .65),
       borderRadius: BorderRadius.circular(appCornerRadius),
-      border: Border.all(color: line),
+      border: Border.all(color: context.colors.outlineVariant),
     ),
     child: Material(type: MaterialType.transparency, child: child),
   );
@@ -258,8 +258,8 @@ class _LobbyState extends State<Lobby> {
                     widget.settings.deviceName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: context.colors.onSurface,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
@@ -268,10 +268,10 @@ class _LobbyState extends State<Lobby> {
                 const SizedBox(width: 8),
                 Opacity(
                   opacity: _nameHovered || _nameFocused ? 1 : 0,
-                  child: const Icon(
+                  child: Icon(
                     Icons.edit_outlined,
                     size: 18,
-                    color: muted,
+                    color: context.colors.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -306,8 +306,8 @@ class _LobbyState extends State<Lobby> {
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: const Color(0xFF111625),
-                border: Border.all(color: line),
+                color: context.colors.surfaceContainerLow,
+                border: Border.all(color: context.colors.outlineVariant),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -347,9 +347,12 @@ class _LobbyState extends State<Lobby> {
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Row(
                         children: [
-                          const Text(
+                          Text(
                             '本机网卡地址',
-                            style: TextStyle(color: muted, fontSize: 12),
+                            style: TextStyle(
+                              color: context.colors.onSurfaceVariant,
+                              fontSize: 12,
+                            ),
                           ),
                           const Spacer(),
                           Tooltip(
@@ -359,12 +362,12 @@ class _LobbyState extends State<Lobby> {
                               onTap: _loading || widget.session.busy
                                   ? null
                                   : _refresh,
-                              child: const Padding(
+                              child: Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 4),
                                 child: Icon(
                                   Icons.refresh_rounded,
                                   size: 18,
-                                  color: muted,
+                                  color: context.colors.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -445,9 +448,9 @@ class _LobbyState extends State<Lobby> {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 borderRadius: BorderRadius.circular(13),
-                hoverColor: accent.withValues(alpha: .08),
+                hoverColor: context.colors.primary.withValues(alpha: .08),
                 focusColor: Colors.transparent,
-                splashColor: accent.withValues(alpha: .1),
+                splashColor: context.colors.primary.withValues(alpha: .1),
                 onTap: () => setState(() => _advanced = !_advanced),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -457,19 +460,26 @@ class _LobbyState extends State<Lobby> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.tune_rounded, color: muted, size: 16),
+                      Icon(
+                        Icons.tune_rounded,
+                        color: context.colors.onSurfaceVariant,
+                        size: 16,
+                      ),
                       const SizedBox(width: 8),
-                      const Text(
+                      Text(
                         '高级设置',
-                        style: TextStyle(fontSize: 12, color: muted),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.colors.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       AnimatedRotation(
                         turns: _advanced ? .5 : 0,
                         duration: const Duration(milliseconds: 180),
-                        child: const Icon(
+                        child: Icon(
                           Icons.expand_more_rounded,
-                          color: muted,
+                          color: context.colors.onSurfaceVariant,
                           size: 18,
                         ),
                       ),
@@ -537,11 +547,11 @@ class _LobbyState extends State<Lobby> {
           maxWidth: constraints.maxWidth,
           maxHeight: 260,
         ),
-        color: const Color(0xFF20253A),
+        color: context.colors.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: line),
+          side: BorderSide(color: context.colors.outlineVariant),
         ),
         clipBehavior: Clip.antiAlias,
         onSelected: (value) {
@@ -579,7 +589,11 @@ class _LobbyState extends State<Lobby> {
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.expand_more_rounded, size: 20, color: muted),
+              Icon(
+                Icons.expand_more_rounded,
+                size: 20,
+                color: context.colors.onSurfaceVariant,
+              ),
             ],
           ),
         ),
@@ -589,7 +603,10 @@ class _LobbyState extends State<Lobby> {
 
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
-    child: Text(text, style: const TextStyle(color: muted, fontSize: 12)),
+    child: Text(
+      text,
+      style: TextStyle(color: context.colors.onSurfaceVariant, fontSize: 12),
+    ),
   );
   Widget _mode(bool create) => InkWell(
     borderRadius: BorderRadius.circular(8),
@@ -598,14 +615,18 @@ class _LobbyState extends State<Lobby> {
       duration: const Duration(milliseconds: 160),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
       decoration: BoxDecoration(
-        color: _create == create ? const Color(0xFF33304E) : Colors.transparent,
+        color: _create == create
+            ? context.colors.secondaryContainer
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         create ? '创建房间' : '加入房间',
         style: TextStyle(
           fontSize: 12,
-          color: _create == create ? Colors.white : muted,
+          color: _create == create
+              ? context.colors.onSecondaryContainer
+              : context.colors.onSurfaceVariant,
           fontWeight: _create == create ? FontWeight.w600 : FontWeight.w400,
         ),
       ),

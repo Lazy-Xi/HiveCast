@@ -1,12 +1,7 @@
 # HiveCast 几何标识
 
-应用标识保持 `icu.lazyxi.hivecast`。
+两个正六角环以琥珀橙和中性色交扣。以 256 × 256 为画布，每条完整边长为 68，描边宽 15，两环中心垂直距离为 52。圆头与另一环边缘之间留出 7 个单位。
 
-当前 Logo 按用户指定的几何规则绘制：三个同尺寸正六边形的中心构成等边三角形；薄荷绿三角形连接三个中心，并以背景色隔离线切断与之相交的紫罗兰六边形边线。六边形半径 84 单位，线宽 20；三角形线宽 14，交叉隔离宽度 38；画布 512×512，输出 PNG 为 1024×1024。
+浅色界面使用石墨灰环，深色界面使用银灰环。两版共用从 `#FFD36B` 经 `#FFB62F` 到 `#D87C0C` 的琥珀渐变。系统启动图标与托盘图标使用带深色圆角底板的银灰版本，以适应不同背景。
 
-- SVG 源图：`assets/brand/hivecast.svg`。
-- 应用和托盘 PNG：`assets/brand/hivecast.png`。
-- Windows 启动 ICO：`windows/runner/resources/app_icon.ico`，含 16/24/32/48/64/128/256 像素。
-- 可复现生成脚本：`scripts/design_logo.ps1`，同时调用 `build_icons.ps1`。
-
-这版使用确定性矢量几何生成，替换之前的 AI 图像方案，使正六边形、中心连线和边线断口保持准确一致。SVG 和 PNG 采用同一组坐标和颜色。
+矢量原稿位于 `assets/brand/hivecast.svg` 和 `assets/brand/hivecast-dark.svg`。修改后在 Windows 运行 `pwsh -File scripts/design_logo.ps1`，脚本会用 Chrome 或 Edge 渲染 PNG，并生成 Windows 多尺寸 ICO 和 Android 各密度启动图标。

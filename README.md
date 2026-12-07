@@ -4,13 +4,16 @@
 
 # HiveCast
 
-[![支持 Windows、Linux 和 Android](https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20Android-635B9E)](#启动应用)
+[![支持 Windows、Linux 和 Android](https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20Android-985D0B)](#启动应用)
 [![Flutter 3.50.1](https://img.shields.io/badge/Flutter-3.50.1-02569B?logo=flutter&logoColor=white)](#从源码构建)
 [![WebRTC 点对点传输](https://img.shields.io/badge/WebRTC-点对点传输-287A68?logo=webrtc&logoColor=white)](#画质与网络)
 
 HiveCast 让同一局域网里的多台电脑和 Android 设备同时共享屏幕。一台设备创建房间，其他人输入主机地址即可加入。每个人都可以只看、共享自己的显示器，或在画廊中点开某一路画面。房间直接运行在创建者的设备上，无需另行部署服务器。
 
-![HiveCast 连接大厅，可输入主机地址加入房间，也可切换到创建房间](docs/images/lobby.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lobby-dark.png">
+  <img src="docs/images/lobby.png" alt="HiveCast 连接大厅，可输入主机地址加入房间，也可切换到创建房间">
+</picture>
 
 ## 启动应用
 

@@ -79,8 +79,8 @@ class _RoomState extends State<Room> {
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-        backgroundColor: destructive ? const Color(0xFF432C39) : null,
-        foregroundColor: destructive ? const Color(0xFFFFB4BE) : null,
+        backgroundColor: destructive ? context.colors.errorContainer : null,
+        foregroundColor: destructive ? context.colors.onErrorContainer : null,
       );
 
   @override
@@ -141,8 +141,10 @@ class _RoomState extends State<Room> {
                                           const SizedBox(height: 6),
                                           Text(
                                             '${streams.length} 路屏幕共享中 · 点击画面可聚焦观看',
-                                            style: const TextStyle(
-                                              color: muted,
+                                            style: TextStyle(
+                                              color: context
+                                                  .colors
+                                                  .onSurfaceVariant,
                                               fontSize: 12,
                                             ),
                                           ),
@@ -177,7 +179,10 @@ class _RoomState extends State<Room> {
                                   if (streams.isNotEmpty &&
                                       focus == null &&
                                       wide)
-                                    const StatusPill('画廊视图', color: muted),
+                                    StatusPill(
+                                      '画廊视图',
+                                      color: context.colors.onSurfaceVariant,
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 24),
@@ -245,7 +250,10 @@ class _RoomState extends State<Room> {
             const Spacer(),
             Text(
               '${s.members.length}',
-              style: const TextStyle(color: muted, fontSize: 12),
+              style: TextStyle(
+                color: context.colors.onSurfaceVariant,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
@@ -267,7 +275,9 @@ class _RoomState extends State<Room> {
             return Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: me ? accent.withValues(alpha: .06) : Colors.transparent,
+                color: me
+                    ? context.colors.primary.withValues(alpha: .06)
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -276,9 +286,11 @@ class _RoomState extends State<Room> {
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      color: (member.sharing ? mint : accent).withValues(
-                        alpha: .10,
-                      ),
+                      color:
+                          (member.sharing
+                                  ? context.sharingColor
+                                  : context.colors.primary)
+                              .withValues(alpha: .10),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
@@ -286,7 +298,9 @@ class _RoomState extends State<Room> {
                           ? Icons.screen_share_outlined
                           : Icons.computer_rounded,
                       size: 17,
-                      color: member.sharing ? mint : accent,
+                      color: member.sharing
+                          ? context.sharingColor
+                          : context.colors.primary,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -312,17 +326,17 @@ class _RoomState extends State<Room> {
                           style: TextStyle(
                             fontSize: 10,
                             color: messages.isNotEmpty
-                                ? const Color(0xFFFFCE91)
+                                ? context.colors.tertiary
                                 : member.sharing
-                                ? mint
-                                : muted,
+                                ? context.sharingColor
+                                : context.colors.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
                   ),
                   if (member.sharing)
-                    const Icon(Icons.circle, size: 5, color: mint),
+                    Icon(Icons.circle, size: 5, color: context.sharingColor),
                 ],
               ),
             );
@@ -341,21 +355,23 @@ class _RoomState extends State<Room> {
             width: 104,
             height: 104,
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: .06),
+              color: context.colors.primary.withValues(alpha: .06),
               borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: accent.withValues(alpha: .13)),
+              border: Border.all(
+                color: context.colors.primary.withValues(alpha: .13),
+              ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.connected_tv_rounded,
               size: 46,
-              color: accent,
+              color: context.colors.primary,
             ),
           ),
           const SizedBox(height: 20),
-          const Text(
+          Text(
             '暂无共享画面',
             style: TextStyle(
-              color: muted,
+              color: context.colors.onSurfaceVariant,
               fontSize: 16,
               fontWeight: FontWeight.w500,
             ),
@@ -394,20 +410,22 @@ class _RoomState extends State<Room> {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: const Color(0xFF080B12),
+        color: context.colors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(17),
         border: Border.all(
-          color: member.id == s.selfId ? mint.withValues(alpha: .35) : line,
+          color: member.id == s.selfId
+              ? context.sharingColor.withValues(alpha: .35)
+              : context.colors.outlineVariant,
         ),
       ),
       child: Column(
         children: [
           Container(
-            color: panel,
+            color: context.colors.surface,
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
             child: Row(
               children: [
-                const Icon(Icons.circle, size: 6, color: mint),
+                Icon(Icons.circle, size: 6, color: context.sharingColor),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -426,7 +444,7 @@ class _RoomState extends State<Room> {
                         ? Icons.close_fullscreen_rounded
                         : Icons.open_in_full_rounded,
                     size: 16,
-                    color: muted,
+                    color: context.colors.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -459,22 +477,25 @@ class _RoomState extends State<Room> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (error == null)
-                              const SizedBox(
+                              SizedBox(
                                 width: 23,
                                 height: 23,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: accent,
+                                  color: context.colors.primary,
                                 ),
                               )
                             else
-                              const Icon(Icons.wifi_off_rounded, color: muted),
+                              Icon(
+                                Icons.wifi_off_rounded,
+                                color: context.colors.onSurfaceVariant,
+                              ),
                             const SizedBox(height: 12),
                             Text(
                               error ?? '正在连接画面…',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: muted,
+                              style: TextStyle(
+                                color: context.colors.onSurfaceVariant,
                                 fontSize: 12,
                               ),
                             ),
@@ -524,11 +545,11 @@ class _RoomState extends State<Room> {
       ],
     );
     final quality = PopupMenuButton<ShareQuality>(
-      color: const Color(0xFF20253A),
+      color: context.colors.surfaceContainerHigh,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: line),
+        side: BorderSide(color: context.colors.outlineVariant),
       ),
       clipBehavior: Clip.antiAlias,
       initialValue: _quality,
@@ -546,14 +567,25 @@ class _RoomState extends State<Room> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         child: Row(
           children: [
-            const Icon(Icons.tune_rounded, size: 17, color: muted),
+            Icon(
+              Icons.tune_rounded,
+              size: 17,
+              color: context.colors.onSurfaceVariant,
+            ),
             const SizedBox(width: 8),
             Text(
               _quality.label,
-              style: const TextStyle(fontSize: 12, color: muted),
+              style: TextStyle(
+                fontSize: 12,
+                color: context.colors.onSurfaceVariant,
+              ),
             ),
             const SizedBox(width: 5),
-            const Icon(Icons.expand_more, size: 16, color: muted),
+            Icon(
+              Icons.expand_more,
+              size: 16,
+              color: context.colors.onSurfaceVariant,
+            ),
           ],
         ),
       ),
@@ -591,9 +623,9 @@ class _RoomState extends State<Room> {
         horizontal: width >= 1000 ? 28 : 16,
         vertical: 16,
       ),
-      decoration: const BoxDecoration(
-        color: Color(0xFF151A29),
-        border: Border(top: BorderSide(color: line)),
+      decoration: BoxDecoration(
+        color: context.colors.surfaceContainer,
+        border: Border(top: BorderSide(color: context.colors.outlineVariant)),
       ),
 
       child: width < 600

@@ -5,9 +5,10 @@ $sourcePath = Join-Path $projectRoot 'assets\brand\hivecast.png'
 $iconPath = Join-Path $projectRoot 'windows\runner\resources\app_icon.ico'
 $source = [System.Drawing.Image]::FromFile($sourcePath)
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
+$androidDensities = @{48='mdpi'; 72='hdpi'; 96='xhdpi'; 144='xxhdpi'; 192='xxxhdpi'}
 $images = [System.Collections.Generic.List[byte[]]]::new()
 try {
-    foreach ($size in $sizes) {
+    foreach ($size in (($sizes + $androidDensities.Keys) | Sort-Object -Unique)) {
         $bitmap = [System.Drawing.Bitmap]::new($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
         $buffer = [System.IO.MemoryStream]::new()
@@ -18,7 +19,13 @@ try {
             $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
             $graphics.DrawImage($source, 0, 0, $size, $size)
             $bitmap.Save($buffer, [System.Drawing.Imaging.ImageFormat]::Png)
-            $images.Add($buffer.ToArray())
+            $bytes = $buffer.ToArray()
+            if ($size -in $sizes) { $images.Add($bytes) }
+            if ($androidDensities.ContainsKey($size)) {
+                $density = $androidDensities[$size]
+                $launcher = Join-Path $projectRoot "android/app/src/main/res/mipmap-$density/ic_launcher.png"
+                [IO.File]::WriteAllBytes($launcher, $bytes)
+            }
         } finally { $buffer.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
     }
 } finally { $source.Dispose() }

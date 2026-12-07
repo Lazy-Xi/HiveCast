@@ -46,6 +46,19 @@ void main() {
       });
     }
 
+    for (final brightness in Brightness.values) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      final logo = tester.widget<Image>(find.byType(Image).first);
+      final resized = logo.image as ResizeImage;
+      expect(
+        (resized.imageProvider as AssetImage).assetName,
+        'assets/brand/hivecast-${brightness.name}.png',
+      );
+      await capture('join-${brightness.name}');
+    }
+    tester.platformDispatcher.clearPlatformBrightnessTestValue();
+    await tester.pumpAndSettle();
     await capture('join');
     desktop.window.setSize(const Size(760, 520).toNative(), false);
     await tester.pumpAndSettle();

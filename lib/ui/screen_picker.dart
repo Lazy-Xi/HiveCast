@@ -41,7 +41,7 @@ class _ScreenPickerState extends State<ScreenPicker> {
 
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: panel,
+    backgroundColor: context.colors.surface,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     child: ConstrainedBox(
       constraints: BoxConstraints(
@@ -70,9 +70,12 @@ class _ScreenPickerState extends State<ScreenPicker> {
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               '整个显示器的内容都会对房间内的成员可见。',
-              style: TextStyle(color: muted, fontSize: 13),
+              style: TextStyle(
+                color: context.colors.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 24),
             Flexible(
@@ -116,14 +119,21 @@ class _ScreenPickerState extends State<ScreenPicker> {
                     ),
             ),
             const SizedBox(height: 22),
-            const Row(
+            Row(
               children: [
-                Icon(Icons.volume_off_outlined, size: 17, color: muted),
+                Icon(
+                  Icons.volume_off_outlined,
+                  size: 17,
+                  color: context.colors.onSurfaceVariant,
+                ),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '只共享画面，不采集系统音频和麦克风。',
-                    style: TextStyle(color: muted, fontSize: 12),
+                    style: TextStyle(
+                      color: context.colors.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ],
@@ -162,8 +172,15 @@ class _ScreenPickerState extends State<ScreenPicker> {
         duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: .08) : Colors.transparent,
-          border: Border.all(color: selected ? accent : line, width: 2),
+          color: selected
+              ? context.colors.primary.withValues(alpha: .08)
+              : Colors.transparent,
+          border: Border.all(
+            color: selected
+                ? context.colors.primary
+                : context.colors.outlineVariant,
+            width: 2,
+          ),
           borderRadius: BorderRadius.circular(15),
         ),
         child: Column(
@@ -173,11 +190,11 @@ class _ScreenPickerState extends State<ScreenPicker> {
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: source.thumbnail == null
-                    ? const ColoredBox(
-                        color: Color(0xFF0C101C),
+                    ? ColoredBox(
+                        color: context.colors.surfaceContainerHighest,
                         child: Icon(
                           Icons.desktop_windows_outlined,
-                          color: muted,
+                          color: context.colors.onSurfaceVariant,
                           size: 40,
                         ),
                       )
@@ -192,10 +209,10 @@ class _ScreenPickerState extends State<ScreenPicker> {
               padding: const EdgeInsets.fromLTRB(6, 12, 6, 5),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.desktop_windows_outlined,
                     size: 17,
-                    color: muted,
+                    color: context.colors.onSurfaceVariant,
                   ),
                   const SizedBox(width: 9),
                   Expanded(
@@ -209,7 +226,9 @@ class _ScreenPickerState extends State<ScreenPicker> {
                     selected
                         ? Icons.check_circle_rounded
                         : Icons.circle_outlined,
-                    color: selected ? accent : muted,
+                    color: selected
+                        ? context.colors.primary
+                        : context.colors.onSurfaceVariant,
                     size: 19,
                   ),
                 ],

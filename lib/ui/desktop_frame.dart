@@ -112,9 +112,11 @@ class _DesktopFrameState extends State<DesktopFrame>
         children: [
           Container(
             height: 36,
-            decoration: const BoxDecoration(
-              color: Color(0xFF121624),
-              border: Border(bottom: BorderSide(color: Color(0xFF252B40))),
+            decoration: BoxDecoration(
+              color: context.colors.surfaceContainer,
+              border: Border(
+                bottom: BorderSide(color: context.colors.outlineVariant),
+              ),
             ),
             child: Row(
               children: [
@@ -185,8 +187,10 @@ class _CaptionButton extends StatelessWidget {
         style: TextButton.styleFrom(
           padding: EdgeInsets.zero,
           shape: const RoundedRectangleBorder(),
-          foregroundColor: muted,
-          overlayColor: danger ? const Color(0xFFE6536F) : accent,
+          foregroundColor: context.colors.onSurfaceVariant,
+          overlayColor: danger
+              ? const Color(0xFFE6536F)
+              : context.colors.primary,
         ),
         onPressed: onPressed,
         child: Icon(icon, size: 16),
