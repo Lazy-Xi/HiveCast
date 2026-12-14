@@ -72,7 +72,6 @@ class HiveCastAppState extends State<HiveCastApp> {
   final session = SessionController();
   final navigator = GlobalKey<NavigatorState>();
   late final AppSettings settings;
-  late final Listenable changes;
   TrayService? _tray;
   TrayService? get tray => _tray;
   bool _exiting = false;
@@ -80,7 +79,6 @@ class HiveCastAppState extends State<HiveCastApp> {
   void initState() {
     super.initState();
     settings = widget.settings ?? AppSettings.memory();
-    changes = Listenable.merge([session, settings]);
     if (widget.desktop != null) {
       try {
         _tray = TrayService(onShow: _show, onExit: _exitFromTray)..start();
@@ -126,50 +124,41 @@ class HiveCastAppState extends State<HiveCastApp> {
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'HiveCast · 局域网屏幕共享',
-    debugShowCheckedModeBanner: false,
-    theme: lightTheme,
-    darkTheme: appTheme,
-    navigatorKey: navigator,
-    home: AnimatedBuilder(
-      animation: changes,
-      builder: (context, _) => Scaffold(
-        body: DesktopFrame(
-          desktop: widget.desktop,
-          onClose: _close,
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.alphaBlend(
-                    brandAmber.withValues(alpha: .065),
-                    context.colors.surface,
-                  ),
-                  context.colors.surface,
-                  context.colors.surfaceContainerLow,
-                ],
-              ),
-            ),
-            child: SafeArea(
-              child: Column(
-                children: [
-                  if (session.error != null || settings.error != null)
-                    ErrorStrip(
-                      message: session.error ?? settings.error!,
-                      onDismiss: () {
-                        session.clearError();
-                        settings.dismissError();
-                      },
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => MaterialApp(
+      themeMode: settings.themeMode,
+      title: 'HiveCast · 局域网屏幕共享',
+      debugShowCheckedModeBanner: false,
+      theme: lightTheme,
+      darkTheme: appTheme,
+      navigatorKey: navigator,
+      home: AnimatedBuilder(
+        animation: session,
+        builder: (context, _) => Scaffold(
+          body: DesktopFrame(
+            desktop: widget.desktop,
+            onClose: _close,
+            child: ColoredBox(
+              color: context.colors.surface,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    if (session.error != null || settings.error != null)
+                      ErrorStrip(
+                        message: session.error ?? settings.error!,
+                        onDismiss: () {
+                          session.clearError();
+                          settings.dismissError();
+                        },
+                      ),
+                    Expanded(
+                      child: session.connected
+                          ? Room(session: session)
+                          : Lobby(session: session, settings: settings),
                     ),
-                  Expanded(
-                    child: session.connected
-                        ? Room(session: session)
-                        : Lobby(session: session, settings: settings),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

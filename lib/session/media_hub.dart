@@ -29,6 +29,7 @@ class _Link {
   final String publisher, other, generation;
   final List<RTCIceCandidate> pending = [];
   bool remoteReady = false;
+  bool receivedFrame = false;
   Timer? watchdog;
   RTCVideoRenderer? renderer;
   MediaStream? remoteStream;
@@ -66,6 +67,9 @@ class MediaHub {
 
   RTCVideoRenderer? rendererFor(String id) =>
       id == selfId ? localRenderer : _links['$id:$selfId']?.renderer;
+
+  bool hasFrame(String id) =>
+      id == selfId ? sharing : _links['$id:$selfId']?.receivedFrame == true;
 
   bool _projectionService = false;
   ShareQuality _quality = ShareQuality.balanced;
@@ -260,8 +264,15 @@ class MediaHub {
       final renderer = RTCVideoRenderer();
       await renderer.initialize();
       link.renderer = renderer;
+      renderer.onFirstFrameRendered = () {
+        if (_closed || _links[key] != link) return;
+        link.receivedFrame = true;
+        link.watchdog?.cancel();
+        errors.remove(route);
+        changed();
+      };
       link.watchdog = Timer(const Duration(seconds: 20), () {
-        if (_closed || _links[key] != link || renderer.videoWidth > 0) return;
+        if (_closed || _links[key] != link || link.receivedFrame) return;
         errors[route] = '未收到画面，请检查双方防火墙与网络，或重新加入';
         changed();
       });

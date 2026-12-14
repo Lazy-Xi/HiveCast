@@ -1,6 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
-const brandAmber = Color(0xFFFFB62F);
+const brandAmber = Color(0xFFFFB743);
 
 extension HiveColors on BuildContext {
   ColorScheme get colors => Theme.of(this).colorScheme;
@@ -10,9 +12,223 @@ extension HiveColors on BuildContext {
 }
 
 const appFontFamily = 'HiveSans';
-const appCornerRadius = 20.0;
+
 const appWindowInset = 24.0;
-const appHeaderHeight = 56.0;
+const controlRadius = BorderRadius.all(Radius.circular(10));
+const iconRadius = BorderRadius.all(Radius.circular(8));
+const controlShape = RoundedRectangleBorder(borderRadius: controlRadius);
+const iconShape = RoundedRectangleBorder(borderRadius: iconRadius);
+const actionHeight = 48.0;
+const actionGap = 8.0;
+
+/// The ink surface and hit target use the same bounds, including on desktop.
+ButtonStyle actionStyle({
+  required double width,
+  Color? foreground,
+  Color? background,
+}) => ButtonStyle(
+  visualDensity: VisualDensity.standard,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  fixedSize: WidgetStatePropertyAll(Size(width, actionHeight)),
+  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+  shape: const WidgetStatePropertyAll(controlShape),
+  foregroundColor: foreground == null
+      ? null
+      : WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled) ? null : foreground,
+        ),
+  backgroundColor: background == null
+      ? null
+      : WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled) ? null : background,
+        ),
+);
+
+final dialogActionStyle = actionStyle(width: 112);
+
+/// Shared menu content for screen quality and local network interfaces.
+class ChoiceMenuLabel extends StatelessWidget {
+  const ChoiceMenuLabel({
+    super.key,
+    required this.label,
+    required this.detail,
+    required this.selected,
+    this.stacked = false,
+    this.labelWidth,
+  });
+  final String label, detail;
+  final bool selected, stacked;
+  final double? labelWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final title = Text(
+      label,
+      maxLines: 1,
+      style: TextStyle(
+        fontWeight: FontWeight.w600,
+        color: selected ? colors.primary : colors.onSurface,
+      ),
+    );
+    final description = Text(
+      detail,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
+    );
+    return Semantics(
+      selected: selected,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 20,
+            child: selected
+                ? Icon(Icons.check_rounded, size: 18, color: colors.primary)
+                : null,
+          ),
+          const SizedBox(width: 8),
+          if (stacked)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FittedBox(fit: BoxFit.scaleDown, child: title),
+                  description,
+                ],
+              ),
+            )
+          else ...[
+            if (labelWidth == null)
+              title
+            else
+              SizedBox(
+                width: labelWidth,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: title,
+                ),
+              ),
+            const SizedBox(width: 16),
+            Flexible(child: description),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared trigger for the advanced connection options and screen quality menu.
+class OptionsLabel extends StatelessWidget {
+  const OptionsLabel(
+    this.label, {
+    super.key,
+    this.expanded = false,
+    this.enabled = true,
+  });
+  final String label;
+  final bool expanded;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = enabled
+        ? context.colors.onSurfaceVariant
+        : Theme.of(context).disabledColor;
+    return SizedBox(
+      height: actionHeight,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.tune_rounded, size: 18, color: color),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: appFontFamily,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 8),
+          AnimatedRotation(
+            turns: expanded ? .5 : 0,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            child: Icon(Icons.expand_more_rounded, size: 18, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AppNotice {
+  OverlayEntry? _entry;
+  Timer? _timer;
+
+  void show(BuildContext context, String message, {bool error = false}) {
+    dismiss();
+    final entry = OverlayEntry(
+      builder: (context) {
+        final colors = context.colors;
+        return SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 44, 16, 0),
+              child: Semantics(
+                liveRegion: true,
+                child: Material(
+                  elevation: 3,
+                  color: colors.surfaceContainerHigh,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: controlRadius,
+                    side: BorderSide(color: colors.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          error
+                              ? Icons.error_outline
+                              : Icons.check_circle_outline,
+                          size: 18,
+                          color: error ? colors.error : context.sharingColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text(message)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    _entry = entry;
+    Overlay.of(context).insert(entry);
+    _timer = Timer(Duration(seconds: error ? 5 : 2), dismiss);
+  }
+
+  void dismiss() {
+    _timer?.cancel();
+    _entry?.remove();
+    _entry?.dispose();
+    _entry = null;
+  }
+}
 
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 42});
@@ -22,6 +238,7 @@ class AppLogo extends StatelessWidget {
     context.colors.brightness == Brightness.dark
         ? 'assets/brand/hivecast-dark.png'
         : 'assets/brand/hivecast-light.png',
+    gaplessPlayback: true,
     width: size,
     height: size,
     filterQuality: FilterQuality.high,
@@ -35,15 +252,35 @@ final lightTheme = buildAppTheme(Brightness.light);
 ThemeData buildAppTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
-    seedColor: brandAmber,
+    seedColor: const Color(0xFF00776D),
+    primaryContainer: isDark
+        ? const Color(0xFF154740)
+        : const Color(0xFFD3F4EB),
+    onPrimaryContainer: isDark
+        ? const Color(0xFFC2FFF1)
+        : const Color(0xFF064C43),
+    outlineVariant: isDark ? const Color(0xFF37474D) : const Color(0xFFCCD7DA),
+    surfaceContainer: isDark
+        ? const Color(0xFF142229)
+        : const Color(0xFFF5F8FA),
+    surfaceContainerHigh: isDark
+        ? const Color(0xFF24353C)
+        : const Color(0xFFE9F0F3),
+    surfaceContainerLowest: isDark ? const Color(0xFF0A1418) : Colors.white,
+    surfaceContainerLow: isDark
+        ? const Color(0xFF19282E)
+        : const Color(0xFFF1F6F7),
+    surfaceContainerHighest: isDark
+        ? const Color(0xFF304249)
+        : const Color(0xFFDEE9EB),
     brightness: brightness,
-    primary: isDark ? brandAmber : const Color(0xFF865000),
-    onPrimary: isDark ? const Color(0xFF321E00) : Colors.white,
-    surface: isDark ? const Color(0xFF22211F) : const Color(0xFFFFFBF5),
-    onSurface: isDark ? const Color(0xFFF7F2EA) : const Color(0xFF28241E),
+    primary: isDark ? const Color(0xFF93E9D8) : const Color(0xFF006E62),
+    onPrimary: isDark ? const Color(0xFF103932) : Colors.white,
+    surface: isDark ? const Color(0xFF101C22) : const Color(0xFFFCFDFE),
+    onSurface: isDark ? const Color(0xFFF1F7F9) : const Color(0xFF122C34),
     onSurfaceVariant: isDark
-        ? const Color(0xFFC1B9AA)
-        : const Color(0xFF655D51),
+        ? const Color(0xFFB2C6CD)
+        : const Color(0xFF496169),
   );
   return ThemeData(
     brightness: brightness,
@@ -84,24 +321,73 @@ ThemeData buildAppTheme(Brightness brightness) {
         fontWeight: FontWeight.w500,
       ),
     ),
+    hoverColor: scheme.primary.withValues(alpha: .08),
+    focusColor: scheme.primary.withValues(alpha: .14),
+    splashColor: scheme.primary.withValues(alpha: .12),
+    highlightColor: scheme.primary.withValues(alpha: .06),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        shape: iconShape,
+        overlayColor: scheme.primary,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(64, actionHeight),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: controlShape,
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shadowColor: Colors.black.withValues(alpha: isDark ? .48 : .22),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      titleTextStyle: TextStyle(
+        fontFamily: appFontFamily,
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 4,
+      shadowColor: Colors.black.withValues(alpha: isDark ? .44 : .2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
     scaffoldBackgroundColor: scheme.surface,
     colorScheme: scheme,
     inputDecorationTheme: InputDecorationTheme(
-      constraints: const BoxConstraints(minHeight: 60),
+      constraints: const BoxConstraints(minHeight: actionHeight),
       filled: true,
       fillColor: scheme.surfaceContainerLow,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-      prefixIconConstraints: const BoxConstraints(minWidth: 60, minHeight: 56),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      prefixIconConstraints: const BoxConstraints(
+        minWidth: actionHeight,
+        minHeight: actionHeight,
+      ),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: controlRadius,
         borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: controlRadius,
         borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: controlRadius,
         borderSide: BorderSide(color: scheme.primary, width: 1.5),
       ),
       labelStyle: TextStyle(color: scheme.onSurfaceVariant),
@@ -113,28 +399,36 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(64, actionHeight),
         backgroundColor: brandAmber,
         foregroundColor: const Color(0xFF321E00),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 19),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         textStyle: const TextStyle(
           fontFamily: appFontFamily,
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        shape: controlShape,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(64, actionHeight),
         foregroundColor: scheme.onSurface,
         side: BorderSide(color: scheme.outlineVariant),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         textStyle: const TextStyle(
           fontFamily: appFontFamily,
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        shape: controlShape,
       ),
     ),
     tooltipTheme: TooltipThemeData(
@@ -170,10 +464,6 @@ class Brand extends StatelessWidget {
           letterSpacing: -.8,
         ),
       ),
-      if (!compact) ...[
-        const SizedBox(width: 12),
-        StatusPill('LAN', color: context.colors.primary),
-      ],
     ],
   );
 }

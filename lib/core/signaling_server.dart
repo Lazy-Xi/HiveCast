@@ -131,7 +131,14 @@ class SignalingServer {
         }
         final isHost = data['hostToken'] == _hostToken && _hostId == null;
         if (_hostId == null && !isHost) throw const FormatException('主机尚未就绪');
-        guest.member = Member(id: newId(), name: name.trim());
+        final platform = data['platform'];
+        guest.member = Member(
+          id: newId(),
+          name: name.trim(),
+          platform: const ['windows', 'linux', 'android'].contains(platform)
+              ? platform as String
+              : '',
+        );
         if (isHost) _hostId = guest.member!.id;
         guest.deadline?.cancel();
         _send(guest, {
@@ -174,6 +181,7 @@ class SignalingServer {
           guest.member = Member(
             id: member.id,
             name: member.name,
+            platform: member.platform,
             sharing: active,
             generation: active ? generation : '',
           );

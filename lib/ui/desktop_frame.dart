@@ -57,13 +57,7 @@ class _DesktopFrameState extends State<DesktopFrame>
         if (decision != null) unawaited(_decideClose(decision));
       } else if (event is native.WindowMaximizedEvent ||
           event is native.WindowRestoredEvent) {
-        if (mounted) {
-          setState(
-            () => _maximized =
-                event is native.WindowMaximizedEvent ||
-                (window?.isMaximized ?? false),
-          );
-        }
+        _syncMaximized();
       }
     });
   }
@@ -87,10 +81,15 @@ class _DesktopFrameState extends State<DesktopFrame>
     }
   }
 
-  @override
-  void didChangeMetrics() {
-    if (mounted) setState(() => _maximized = window?.isMaximized ?? false);
+  void _syncMaximized() {
+    final maximized = window?.isMaximized ?? false;
+    if (mounted && maximized != _maximized) {
+      setState(() => _maximized = maximized);
+    }
   }
+
+  @override
+  void didChangeMetrics() => _syncMaximized();
 
   @override
   void dispose() {
@@ -108,53 +107,37 @@ class _DesktopFrameState extends State<DesktopFrame>
       if (constraints.maxHeight < 36 || constraints.maxWidth < 320) {
         return const SizedBox.shrink();
       }
-      final contents = Column(
-        children: [
-          Container(
-            height: 36,
-            decoration: BoxDecoration(
-              color: context.colors.surfaceContainer,
-              border: Border(
-                bottom: BorderSide(color: context.colors.outlineVariant),
-              ),
+      final contents = _WindowScope(
+        window: window,
+        maximized: _maximized,
+        controls: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _CaptionButton(
+              tooltip: '最小化',
+              icon: Icons.remove_rounded,
+              onPressed: window?.minimize,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: native.DragToMoveArea(
-                    window: window,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-                _CaptionButton(
-                  tooltip: '最小化',
-                  icon: Icons.remove_rounded,
-                  onPressed: window?.minimize,
-                ),
-                _CaptionButton(
-                  tooltip: _maximized ? '还原' : '最大化',
-                  icon: _maximized
-                      ? Icons.filter_none_rounded
-                      : Icons.crop_square_rounded,
-                  onPressed: window == null
-                      ? null
-                      : () {
-                          _maximized
-                              ? window!.unmaximize()
-                              : window!.maximize();
-                        },
-                ),
-                _CaptionButton(
-                  tooltip: '最小化到托盘',
-                  icon: Icons.close_rounded,
-                  danger: true,
-                  onPressed: window == null ? null : () => window!.close(),
-                ),
-              ],
+            _CaptionButton(
+              tooltip: _maximized ? '还原' : '最大化',
+              icon: _maximized
+                  ? Icons.filter_none_rounded
+                  : Icons.crop_square_rounded,
+              onPressed: window == null
+                  ? null
+                  : () {
+                      _maximized ? window!.unmaximize() : window!.maximize();
+                    },
             ),
-          ),
-          Expanded(child: widget.child),
-        ],
+            _CaptionButton(
+              tooltip: '最小化到托盘',
+              icon: Icons.close_rounded,
+              danger: true,
+              onPressed: window == null ? null : () => window!.close(),
+            ),
+          ],
+        ),
+        child: widget.child,
       );
       if (window == null) return contents;
       return native.DragToResizeArea(
@@ -182,19 +165,56 @@ class _CaptionButton extends StatelessWidget {
     message: tooltip,
     child: SizedBox(
       width: 46,
-      height: 36,
+      height: 40,
       child: TextButton(
         style: TextButton.styleFrom(
           padding: EdgeInsets.zero,
-          shape: const RoundedRectangleBorder(),
+          shape: iconShape,
           foregroundColor: context.colors.onSurfaceVariant,
           overlayColor: danger
               ? const Color(0xFFE6536F)
               : context.colors.primary,
         ),
         onPressed: onPressed,
-        child: Icon(icon, size: 16),
+        child: Icon(icon, size: 18),
       ),
     ),
   );
+}
+
+class _WindowScope extends InheritedWidget {
+  const _WindowScope({
+    required this.window,
+    required this.maximized,
+    required this.controls,
+    required super.child,
+  });
+  final native.Window? window;
+  final bool maximized;
+  final Widget controls;
+  @override
+  bool updateShouldNotify(_WindowScope old) =>
+      old.maximized != maximized || old.window != window;
+}
+
+class WindowControls extends StatelessWidget {
+  const WindowControls({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_WindowScope>()?.controls ??
+      const SizedBox.shrink();
+}
+
+class WindowDragArea extends StatelessWidget {
+  const WindowDragArea({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final window = context
+        .dependOnInheritedWidgetOfExactType<_WindowScope>()
+        ?.window;
+    return window == null
+        ? child
+        : native.DragToMoveArea(window: window, child: child);
+  }
 }

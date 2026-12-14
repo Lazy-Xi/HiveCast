@@ -23,7 +23,7 @@ void main() {
       tester.widget<app.HiveCastApp>(find.byType(app.HiveCastApp)).desktop,
       isNotNull,
     );
-    expect(find.text('进入同一个视野'), findsOneWidget);
+    expect(find.text('连接到房间'), findsOneWidget);
     expect(find.byTooltip('最小化'), findsOneWidget);
     final state = tester.state<app.HiveCastAppState>(
       find.byType(app.HiveCastApp),

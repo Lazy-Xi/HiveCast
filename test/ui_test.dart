@@ -1,13 +1,315 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hivecast/main.dart';
 import 'package:hivecast/core/protocol.dart';
 import 'package:hivecast/session/session_controller.dart';
+import 'package:hivecast/session/media_hub.dart';
 import 'package:hivecast/ui/room.dart';
 import 'package:hivecast/ui/style.dart';
 import 'package:hivecast/core/settings.dart';
 
+class _SharingSession extends SessionController {
+  bool stopped = false;
+
+  @override
+  bool get sharing => !stopped;
+
+  @override
+  Future<void> stopSharing() async {
+    stopped = true;
+  }
+}
+
 void main() {
+  testWidgets(
+    'room actions use equal ink surfaces and quality selection persists',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = SessionController()
+        ..selfId = 'a'
+        ..hostId = 'a'
+        ..address = '192.168.1.153:45888'
+        ..members = [const Member(id: 'a', name: '本机')];
+      Finder keyed(String key) => find.byKey(ValueKey(key));
+      Rect ink(Finder button) => tester.getRect(
+        find.descendant(of: button, matching: find.byType(Material)).first,
+      );
+      for (final width in [760.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 520);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: lightTheme,
+            home: Scaffold(body: Room(session: session)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final surfaces = [
+          ink(keyed('members-action')),
+          ink(keyed('share-screen')),
+          tester.getRect(keyed('quality-action')),
+          ink(keyed('leave-room')),
+        ];
+        expect(surfaces[1].center.dx, closeTo(width / 2, .01));
+        expect(
+          surfaces.last.right,
+          closeTo(width - (width < 800 ? 16 : 24), .01),
+        );
+        for (var i = 1; i < surfaces.length; i++) {
+          expect(surfaces[i].size, surfaces.first.size);
+          expect(surfaces[i].top, surfaces.first.top);
+          if (i < 3) {
+            expect(surfaces[i].left - surfaces[i - 1].right, closeTo(8, .01));
+          }
+        }
+        await tester.tap(keyed('leave-room'));
+        await tester.pumpAndSettle();
+        final end = ink(find.widgetWithText(TextButton, '结束房间'));
+        final stay = ink(find.widgetWithText(FilledButton, '继续协作'));
+        expect(end.size, stay.size);
+        expect(end.height, 48);
+        expect(stay.left - end.right, 8);
+        await tester.tap(find.text('继续协作'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byTooltip('共享画质'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('流畅'));
+      await tester.pumpAndSettle();
+      expect(find.text('流畅'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+
+  testWidgets('theme menu applies overrides and restores system brightness', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpWidget(const HiveCastApp());
+    for (final option in [
+      ('浅色', Brightness.light),
+      ('深色', Brightness.dark),
+      ('跟随系统', Brightness.dark),
+    ]) {
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option.$1));
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.byType(Scaffold))).brightness,
+        option.$2,
+      );
+    }
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(Scaffold))).brightness,
+      Brightness.light,
+    );
+    expect(
+      tester.getCenter(find.byTooltip('最小化')).dy,
+      closeTo(tester.getCenter(find.text('HiveCast')).dy, 3),
+    );
+  });
+  testWidgets('navigation and actions stay fixed as room fields change', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final size in [
+      const Size(360, 720),
+      const Size(760, 520),
+      const Size(1280, 720),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(const HiveCastApp());
+      await tester.pump();
+      final join = find.byKey(const ValueKey('nav-join'));
+      final create = find.byKey(const ValueKey('nav-create'));
+      List<Rect> positions() => [
+        tester.getRect(join),
+        tester.getRect(create),
+        tester.getRect(find.text('高级设置')),
+        tester.getRect(find.byType(FilledButton)),
+      ];
+      final before = positions();
+      final advanced = find.widgetWithText(OutlinedButton, '高级设置');
+      expect(tester.getSize(advanced), before.last.size);
+      final options = tester.getRect(find.byType(OptionsLabel));
+      expect(options.height, before.last.height);
+      expect(options.center.dy, before.last.center.dy);
+      if (size.width >= 760) {
+        final divider = tester.getRect(find.byType(Divider).first);
+        expect(before.first.top - divider.bottom, before.first.left);
+        expect(208 - before.first.right, before.first.left);
+        expect(size.width - before.last.right, 24);
+        expect(size.height - before.last.bottom, 24);
+        final name = tester.getRect(find.byKey(const ValueKey('device-name')));
+        expect(name.height, 36);
+        final settings = tester.getRect(
+          find.widgetWithIcon(IconButton, Icons.settings_outlined),
+        );
+        final separator = tester.getRect(find.byType(Divider).last);
+        expect(settings.top - separator.bottom, name.left);
+        expect(size.height - settings.bottom, name.left);
+        expect(208 - settings.right, name.left);
+        expect(
+          name.right - tester.getRect(find.byIcon(Icons.edit_outlined)).right,
+          12,
+        );
+      }
+      expect(find.text('局域网共享'), findsNothing);
+      for (final action in [
+        create,
+        find.text('高级设置'),
+        join,
+        find.widgetWithText(FilledButton, '加入房间'),
+      ]) {
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(positions(), before);
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('stop sharing remains accessible over a focused remote screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(780, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final session = _SharingSession()
+      ..selfId = 'self'
+      ..members = [
+        const Member(id: 'self', name: '本机', sharing: true),
+        const Member(id: 'remote', name: '会议室演示电脑', sharing: true),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: Room(session: session)),
+      ),
+    );
+    expect(find.text('停止共享').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('隐藏观看控件'));
+    await tester.pump();
+    expect(find.byTooltip('返回画廊'), findsNothing);
+    await tester.tap(find.text('停止共享'));
+    expect(session.stopped, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
+  testWidgets(
+    'landscape starts on a remote screen and keeps controls reachable',
+    (tester) async {
+      tester.view.physicalSize = const Size(780, 360);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = SessionController()
+        ..selfId = 'a'
+        ..members = [
+          const Member(id: 'a', name: '本机', sharing: true),
+          const Member(id: 'b', name: '手机', sharing: true),
+        ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: Room(session: session)),
+        ),
+      );
+      expect(find.text('HiveCast'), findsOneWidget);
+      expect(find.text('手机'), findsOneWidget);
+      await tester.dragFrom(const Offset(500, 180), const Offset(-170, 0));
+      await tester.pump();
+      expect(find.text('本机'), findsOneWidget);
+      await tester.tapAt(const Offset(390, 180));
+      await tester.pump();
+      expect(find.byTooltip('返回画廊'), findsNothing);
+      await tester.tapAt(const Offset(390, 180));
+      await tester.pump();
+      await tester.tap(find.byTooltip('返回画廊'));
+      await tester.pump();
+      expect(find.byTooltip('聚焦观看'), findsNWidgets(2));
+      expect(find.text('HiveCast'), findsOneWidget);
+      tester.view.physicalSize = const Size(1280, 720);
+      await tester.pump();
+      await tester.tap(find.byTooltip('收起成员列表'));
+      await tester.pump();
+      expect(find.text('房间成员'), findsNothing);
+      await tester.tap(find.byTooltip('聚焦观看').first);
+      await tester.pump();
+      expect(find.text('其他共享'), findsOneWidget);
+      await tester.tap(find.text('手机'));
+      await tester.pump();
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byTooltip('聚焦观看'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+  testWidgets('member device and video status stay distinct in both views', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final hub = MediaHub(
+      selfId: 'self',
+      send: (_) {},
+      changed: () {},
+      onCaptureEnded: () {},
+    );
+    final session = SessionController()
+      ..selfId = 'self'
+      ..media = hub
+      ..members = [
+        const Member(id: 'self', name: '本机'),
+        const Member(
+          id: 'phone',
+          name: '伙伴',
+          platform: 'android',
+          sharing: true,
+        ),
+      ];
+    Future<void> render() => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: Room(session: session)),
+      ),
+    );
+    await render();
+    expect(find.byTooltip('Android'), findsOneWidget);
+    expect(find.text('共享中 · 等待画面'), findsOneWidget);
+    hub.errors[('phone', 'self')] = '未收到画面';
+    await render();
+    expect(find.text('共享中 · 画面异常'), findsOneWidget);
+    for (final focused in [false, true]) {
+      final control = find.byTooltip(focused ? '返回画廊' : '聚焦观看');
+      final tiles = tester.widgetList<Container>(
+        find.ancestor(of: control, matching: find.byType(Container)),
+      );
+      expect(
+        tiles.any(
+          (tile) =>
+              tile.clipBehavior == Clip.antiAlias &&
+              (tile.foregroundDecoration as BoxDecoration?)?.border != null,
+        ),
+        isTrue,
+      );
+      await tester.tap(control);
+      await tester.pump();
+    }
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
   testWidgets(
     'phone lobby keeps create, port and submit reachable with IME open',
     (tester) async {
@@ -17,6 +319,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(const HiveCastApp());
       await tester.pump();
+      expect(find.text('HiveCast'), findsOneWidget);
       await tester.tap(find.text('创建房间'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('高级设置'));
@@ -37,7 +340,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const HiveCastApp());
     await tester.pump();
-    expect(find.text('进入同一个视野'), findsOneWidget);
+    expect(find.text('连接到房间'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '加入房间'));
     await tester.pump();
     expect(find.text('请输入有效的 IPv4 地址'), findsOneWidget);
@@ -65,12 +368,12 @@ void main() {
       of: find.byKey(const ValueKey('host-address')),
       matching: find.byType(InputDecorator),
     );
-    expect(tester.getSize(field).height, 60);
+    expect(tester.getSize(field).height, tester.getSize(button).height);
     expect(find.text('当前设备'), findsNothing);
     expect(find.textContaining('个可用网卡地址'), findsNothing);
     final nameRect = tester.getRect(find.byKey(const ValueKey('device-name')));
-    expect(nameRect.top, lessThan(tester.getRect(field).top));
-    expect(nameRect.center.dx, greaterThan(720));
+    expect(nameRect.top, greaterThan(tester.getRect(field).bottom));
+    expect(nameRect.right, lessThan(208));
     expect(
       tester
           .widget<FilledButton>(button)
@@ -105,11 +408,15 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('创建房间'));
     await tester.pumpAndSettle();
-    expect(find.text('开启一场共鸣'), findsOneWidget);
+    expect(find.text('设置本机房间'), findsOneWidget);
     expect(find.text('设备甲的房间'), findsOneWidget);
     expect(find.byKey(const ValueKey('device-name-editor')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('device-name')));
     await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byKey(const ValueKey('device-name-editor'))).height,
+      actionHeight,
+    );
     await tester.enterText(
       find.byKey(const ValueKey('device-name-editor')),
       '  ',
@@ -184,7 +491,12 @@ void main() {
       ..roomName = '讨论间'
       ..address = '192.168.1.12:45888'
       ..members = [const Member(id: 'self', name: '本机')];
-    for (final size in [const Size(1280, 720), const Size(640, 600)]) {
+    for (final size in [
+      const Size(1280, 720),
+      const Size(780, 360),
+      const Size(640, 600),
+      const Size(360, 640),
+    ]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(
@@ -195,6 +507,11 @@ void main() {
       );
       await tester.pump();
       expect(find.text('暂无共享画面'), findsOneWidget);
+      expect(find.text('HiveCast'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('room-header'))).height,
+        tester.getSize(find.byKey(const ValueKey('room-toolbar'))).height,
+      );
       expect(find.text('这里，留给你们的屏幕'), findsNothing);
       expect(find.text('分享第一块屏幕'), findsNothing);
       expect(find.text('房间已就绪，等待一个好想法。'), findsNothing);
@@ -207,12 +524,19 @@ void main() {
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('leave-room'))).height,
-        52,
+        48,
       );
-      expect(
-        tester.getSize(find.byKey(const ValueKey('share-screen'))).height,
-        52,
+      final share = tester.getRect(find.byKey(const ValueKey('share-screen')));
+      final toolbar = tester.getRect(
+        find.byKey(const ValueKey('room-toolbar')),
       );
+      expect(share.height, 48);
+      expect(share.center.dx, closeTo(size.width / 2, .01));
+      final quality = tester.getRect(find.byType(OptionsLabel));
+      expect(quality.height, share.height);
+      expect(quality.center.dy, share.center.dy);
+      expect(share.top - toolbar.top, greaterThanOrEqualTo(10));
+      expect(toolbar.bottom - share.bottom, greaterThanOrEqualTo(10));
       expect(find.byTooltip('复制房间地址'), findsOneWidget);
       expect(find.text('邀请伙伴'), findsNothing);
       expect(find.text('每个人都能分享'), findsNothing);
@@ -226,7 +550,7 @@ void main() {
   });
 
   testWidgets(
-    'minimum window keeps header identity and advanced port without vertical scrolling',
+    'minimum window keeps sidebar identity and advanced port without vertical scrolling',
     (tester) async {
       tester.view.physicalSize = const Size(760, 520);
       tester.view.devicePixelRatio = 1;
@@ -243,14 +567,17 @@ void main() {
         find.byKey(const ValueKey('device-name')),
       );
       final roomRect = tester.getRect(find.byKey(const ValueKey('room-name')));
-      expect(deviceRect.bottom, lessThan(roomRect.top));
+      expect(deviceRect.top, greaterThan(roomRect.bottom));
       final portRect = tester.getRect(
         find.byKey(const ValueKey('signal-port')),
       );
       final addressRect = tester.getRect(
         find.byKey(const ValueKey('local-address')),
       );
+      expect(roomRect.height, actionHeight);
+      expect(addressRect.height, actionHeight);
       expect(portRect.top, closeTo(addressRect.top, .01));
+      expect(portRect.height, closeTo(addressRect.height, .01));
       expect(portRect.left, greaterThan(addressRect.right));
       final verticalScrollers = tester
           .widgetList<Scrollable>(find.byType(Scrollable))

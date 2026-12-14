@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart' show ChangeNotifier, ThemeMode;
 
 import 'app_info.dart';
 import 'android_platform.dart';
@@ -13,6 +13,14 @@ class AppSettings extends ChangeNotifier {
           deviceName ??
           (Platform.isAndroid ? 'Android' : Platform.localHostname),
       _customRoomName = roomName;
+  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode get themeMode => _themeMode;
+  void updateThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    _schedule();
+  }
+
   String _deviceName;
   String? _customRoomName;
   File? _file;
@@ -51,6 +59,10 @@ class AppSettings extends ChangeNotifier {
       if (await settings._file!.exists()) {
         final data = jsonDecode(await settings._file!.readAsString());
         if (data is Map) {
+          settings._themeMode = ThemeMode.values.firstWhere(
+            (mode) => mode.name == data['themeMode'],
+            orElse: () => ThemeMode.system,
+          );
           final name = data['deviceName'];
           final room = data['roomName'];
           if (name is String && name.trim().isNotEmpty && name.length <= 32) {
@@ -62,7 +74,7 @@ class AppSettings extends ChangeNotifier {
         }
       }
     } catch (_) {
-      settings.error = '未能读取名称缓存，已使用默认名称';
+      settings.error = '未能读取设置，已使用默认值';
     }
     return settings;
   }
@@ -94,6 +106,7 @@ class AppSettings extends ChangeNotifier {
     if (file == null) return Future.value();
     final contents = jsonEncode({
       'version': 1,
+      'themeMode': _themeMode.name,
       'deviceName': _deviceName,
       'roomName': _customRoomName,
     });
@@ -104,7 +117,7 @@ class AppSettings extends ChangeNotifier {
         await temporary.writeAsString(contents, flush: true);
         await temporary.rename(file.path);
       } catch (_) {
-        error = '名称缓存保存失败，请检查应用数据目录权限';
+        error = '设置保存失败，请检查应用数据目录权限';
         notifyListeners();
       }
     });

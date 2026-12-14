@@ -179,6 +179,7 @@ class SessionController extends ChangeNotifier {
     );
     _send({
       'type': 'hello',
+      'platform': Platform.operatingSystem,
       'version': protocolVersion,
       'name': _name,
       'hostToken': ?token,

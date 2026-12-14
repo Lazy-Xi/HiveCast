@@ -1,3 +1,5 @@
+import 'desktop_frame.dart';
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -18,8 +20,46 @@ class Room extends StatefulWidget {
 }
 
 class _RoomState extends State<Room> {
+  final _notice = AppNotice();
+  static const _barPadding = 12.0;
+
+  static const _addressHeight = 40.0;
+  double _barHeight(double width) =>
+      actionHeight + 2 * _barPadding + (width < 740 ? _addressHeight : 0);
+
+  @override
+  void dispose() {
+    _notice.dismiss();
+    super.dispose();
+  }
+
   String? _focused;
+  bool _gallerySelected = false, _controlsVisible = true, _membersOpen = true;
+
+  void _openStream(String id) => setState(() {
+    _focused = id;
+    _gallerySelected = false;
+    _controlsVisible = true;
+  });
+
+  void _openGallery() => setState(() {
+    _focused = null;
+    _gallerySelected = true;
+    _controlsVisible = true;
+  });
+
+  void _showMembers() => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => SizedBox(
+      height: MediaQuery.sizeOf(sheetContext).height * .65,
+      child: ListenableBuilder(listenable: s, builder: (_, _) => _members()),
+    ),
+  );
   bool _picking = false;
+  bool _qualityOpen = false;
   ShareQuality _quality = ShareQuality.balanced;
   SessionController get s => widget.session;
 
@@ -51,10 +91,17 @@ class _RoomState extends State<Room> {
         ),
         actions: [
           TextButton(
+            style: dialogActionStyle.merge(
+              TextButton.styleFrom(
+                foregroundColor: context.colors.error,
+                overlayColor: context.colors.error,
+              ),
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: Text(s.isHost ? '结束房间' : '离开'),
           ),
           FilledButton(
+            style: dialogActionStyle,
             onPressed: () => Navigator.pop(context, false),
             child: const Text('继续协作'),
           ),
@@ -67,183 +114,187 @@ class _RoomState extends State<Room> {
   Future<void> _copyAddress() async {
     await Clipboard.setData(ClipboardData(text: s.address));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('房间地址已复制'), duration: Duration(seconds: 2)),
-    );
+    _notice.show(context, '房间地址已复制');
   }
 
-  ButtonStyle _actionStyle({bool destructive = false}) =>
-      FilledButton.styleFrom(
-        minimumSize: const Size(0, 52),
-        maximumSize: const Size(double.infinity, 52),
-        visualDensity: VisualDensity.standard,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-        backgroundColor: destructive ? context.colors.errorContainer : null,
-        foregroundColor: destructive ? context.colors.onErrorContainer : null,
+  ButtonStyle _actionStyle({bool destructive = false, double width = 128}) =>
+      actionStyle(
+        width: width,
+        background: destructive ? context.colors.errorContainer : null,
+        foreground: destructive ? context.colors.onErrorContainer : null,
       );
-
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !Platform.isAndroid,
-    onPopInvokedWithResult: (popped, _) {
-      if (popped) return;
-      if (_focused != null) {
-        setState(() => _focused = null);
-      } else {
-        _leave();
-      }
-    },
-    child: CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            setState(() => _focused = null),
-      },
-      child: Focus(
-        autofocus: true,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 1000;
-            final streams = s.members.where((m) => m.sharing).toList();
-            final focus = streams.where((m) => m.id == _focused).firstOrNull;
-            return Column(
-              children: [
-                _header(),
-                const Divider(height: 1),
-                Expanded(
-                  child: Row(
-                    children: [
-                      if (wide) SizedBox(width: 240, child: _members()),
-                      if (wide) const VerticalDivider(width: 1),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.all(wide ? 26 : 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  if (streams.isNotEmpty)
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            focus == null
-                                                ? '共享工作台'
-                                                : '${focus.name} 的屏幕',
-                                            style: const TextStyle(
-                                              fontSize: 23,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            '${streams.length} 路屏幕共享中 · 点击画面可聚焦观看',
-                                            style: TextStyle(
-                                              color: context
-                                                  .colors
-                                                  .onSurfaceVariant,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else
-                                    const Spacer(),
-                                  if (!wide)
-                                    IconButton(
-                                      onPressed: () => showModalBottomSheet(
-                                        context: context,
-                                        showDragHandle: true,
-                                        builder: (_) => SizedBox(
-                                          height: 420,
-                                          child: _members(),
-                                        ),
-                                      ),
-                                      tooltip: '查看房间成员',
-                                      icon: const Icon(Icons.people_outline),
-                                    ),
-                                  if (focus != null)
-                                    OutlinedButton.icon(
-                                      onPressed: () =>
-                                          setState(() => _focused = null),
-                                      icon: const Icon(
-                                        Icons.grid_view_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text('返回画廊'),
-                                    ),
-                                  if (streams.isNotEmpty &&
-                                      focus == null &&
-                                      wide)
-                                    StatusPill(
-                                      '画廊视图',
-                                      color: context.colors.onSurfaceVariant,
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 24),
-                              Expanded(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final landscape =
+          constraints.maxWidth > constraints.maxHeight &&
+          constraints.maxHeight <= 480;
+      final streams = s.members.where((m) => m.sharing).toList();
+      final selected = streams.where((m) => m.id == _focused).firstOrNull;
+      final focus =
+          selected ??
+          (landscape && !_gallerySelected
+              ? streams.where((m) => m.id != s.selfId).firstOrNull ??
+                    streams.firstOrNull
+              : null);
+      return PopScope(
+        canPop: !Platform.isAndroid,
+        onPopInvokedWithResult: (popped, _) {
+          if (popped) return;
+          if (focus != null) {
+            _openGallery();
+          } else {
+            _leave();
+          }
+        },
+        child: CallbackShortcuts(
+          bindings: {
+            if (focus != null) ...{
+              const SingleActivator(LogicalKeyboardKey.escape): _openGallery,
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                  _step(focus, streams, -1),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                  _step(focus, streams, 1),
+            },
+          },
+          child: Focus(
+            autofocus: true,
+            child: Builder(
+              builder: (context) {
+                final width = constraints.maxWidth;
+                final wide =
+                    !landscape && width >= (Platform.isAndroid ? 1000 : 740);
+                if (focus != null) {
+                  if (width >= 740 &&
+                      !landscape &&
+                      _controlsVisible &&
+                      streams.length > 1) {
+                    return Row(
+                      children: [
+                        Expanded(child: _stage(focus, streams)),
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: width >= 1100 ? 208 : 156,
+                          child: _otherStreams(focus, streams),
+                        ),
+                      ],
+                    );
+                  }
+                  return _stage(focus, streams);
+                }
+                return Column(
+                  children: [
+                    _header(width, wide: wide, streams: streams),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: ColoredBox(
+                              color: context.colors.surfaceContainerLow,
+                              child: Padding(
+                                padding: EdgeInsets.all(
+                                  landscape
+                                      ? 6
+                                      : wide
+                                      ? 16
+                                      : 10,
+                                ),
                                 child: streams.isEmpty
                                     ? _empty()
-                                    : focus != null
-                                    ? _tile(focus, focused: true)
                                     : _gallery(streams),
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                          if (wide && _membersOpen) ...[
+                            const VerticalDivider(width: 1),
+                            SizedBox(
+                              width: 224,
+                              child: Material(
+                                color: context.colors.surface,
+                                child: _members(),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                _toolbar(constraints.maxWidth),
-              ],
-            );
-          },
-        ),
-      ),
-    ),
-  );
-  Widget _header() => SizedBox(
-    height: appHeaderHeight,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: appWindowInset),
-      child: Row(
-        children: [
-          if (MediaQuery.sizeOf(context).width >= 600)
-            const Brand()
-          else
-            const AppLogo(size: 32),
-          const SizedBox(width: 24),
-          Expanded(
-            child: Text(
-              s.roomName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                    ),
+                    const Divider(height: 1),
+                    _toolbar(width, wide: wide),
+                  ],
+                );
+              },
             ),
           ),
-          const SizedBox(width: 12),
-          FilledButton.icon(
-            onPressed: _leave,
-            key: const ValueKey('leave-room'),
-            style: _actionStyle(destructive: true),
-            label: Text(s.isHost ? '结束房间' : '离开房间'),
-            icon: const Icon(Icons.logout_rounded, size: 19),
+        ),
+      );
+    },
+  );
+  Widget _header(
+    double width, {
+    required bool wide,
+    required List<Member> streams,
+  }) => SizedBox(
+    key: const ValueKey('room-header'),
+    height: _barHeight(width),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          if (width >= 600) ...[const Brand(), const SizedBox(width: 20)],
+          Expanded(
+            child: WindowDragArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (width < 600)
+                    const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Brand(compact: true),
+                    ),
+                  Text(
+                    s.roomName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
+          if (wide && streams.isNotEmpty)
+            TextButton.icon(
+              icon: const Icon(Icons.fit_screen_outlined),
+              label: const Text('聚焦视图'),
+              onPressed: () => _openStream(
+                (streams.where((m) => m.id != s.selfId).firstOrNull ??
+                        streams.first)
+                    .id,
+              ),
+            ),
+          if (!wide) _leaveButton(),
+          const WindowControls(),
         ],
       ),
     ),
+  );
+
+  Widget _leaveButton({double width = 128}) => FilledButton.icon(
+    onPressed: _leave,
+    key: const ValueKey('leave-room'),
+    style: _actionStyle(destructive: true, width: width),
+    label: Text(s.isHost ? '结束房间' : '离开房间'),
+    icon: const Icon(Icons.logout_rounded, size: 19),
   );
   Widget _members() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(22, 28, 22, 20),
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
         child: Row(
           children: [
             const SectionLabel('房间成员'),
@@ -262,12 +313,20 @@ class _RoomState extends State<Room> {
         child: ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           itemCount: s.members.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 5),
+          separatorBuilder: (_, _) => const SizedBox(height: 4),
           itemBuilder: (context, i) {
             final member = s.members[i];
             final me = member.id == s.selfId;
             final outgoing = s.media?.errors[(s.selfId, member.id)];
             final incoming = s.media?.errors[(member.id, s.selfId)];
+            final status = _videoStatus(member);
+            final platform = me ? Platform.operatingSystem : member.platform;
+            final (device, deviceIcon) = switch (platform) {
+              'android' => ('Android', Icons.smartphone_rounded),
+              'windows' => ('Windows', Icons.laptop_windows_rounded),
+              'linux' => ('Linux', Icons.desktop_windows_outlined),
+              _ => ('设备类型未知', Icons.devices_other_rounded),
+            };
             final messages = [
               if (outgoing != null) '发送：$outgoing',
               if (incoming != null) '接收：$incoming',
@@ -282,28 +341,23 @@ class _RoomState extends State<Room> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color:
-                          (member.sharing
-                                  ? context.sharingColor
-                                  : context.colors.primary)
-                              .withValues(alpha: .10),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      member.sharing
-                          ? Icons.screen_share_outlined
-                          : Icons.computer_rounded,
-                      size: 17,
-                      color: member.sharing
-                          ? context.sharingColor
-                          : context.colors.primary,
+                  Tooltip(
+                    message: device,
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: context.colors.surfaceContainerHighest,
+                        borderRadius: controlRadius,
+                      ),
+                      child: Icon(
+                        deviceIcon,
+                        size: 17,
+                        color: context.colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,27 +370,23 @@ class _RoomState extends State<Room> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         Text(
-                          messages.isNotEmpty
-                              ? messages.join('\n')
-                              : '${member.id == s.hostId ? '主机 · ' : ''}${member.sharing ? '正在共享' : '仅观看'}',
-                          maxLines: messages.isEmpty ? 2 : null,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: messages.isNotEmpty
-                                ? context.colors.tertiary
-                                : member.sharing
-                                ? context.sharingColor
-                                : context.colors.onSurfaceVariant,
-                          ),
+                          '${member.id == s.hostId ? '主机 · ' : ''}${status.label}',
+                          style: TextStyle(fontSize: 10, color: status.color),
                         ),
+                        if (messages.isNotEmpty)
+                          Text(
+                            messages.join('\n'),
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: context.colors.error,
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  if (member.sharing)
-                    Icon(Icons.circle, size: 5, color: context.sharingColor),
+                  Icon(status.icon, size: 16, color: status.color),
                 ],
               ),
             );
@@ -351,36 +401,22 @@ class _RoomState extends State<Room> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 104,
-            height: 104,
-            decoration: BoxDecoration(
-              color: context.colors.primary.withValues(alpha: .06),
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(
-                color: context.colors.primary.withValues(alpha: .13),
-              ),
-            ),
-            child: Icon(
-              Icons.connected_tv_rounded,
-              size: 46,
-              color: context.colors.primary,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
+          const AppLogo(size: 56),
+          const SizedBox(height: 16),
+          const Text(
             '暂无共享画面',
-            style: TextStyle(
-              color: context.colors.onSurfaceVariant,
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-            ),
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '等待成员共享，或选择「共享我的屏幕」',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: context.colors.onSurfaceVariant),
           ),
         ],
       ),
     ),
   );
-
   Widget _gallery(List<Member> streams) => LayoutBuilder(
     builder: (context, c) {
       final columns = streams.length == 1
@@ -404,14 +440,350 @@ class _RoomState extends State<Room> {
     },
   );
 
-  Widget _tile(Member member, {bool focused = false}) {
+  ({String label, IconData icon, Color color}) _videoStatus(Member member) {
+    if (!member.sharing) {
+      return (
+        label: '仅观看',
+        icon: Icons.visibility_outlined,
+        color: context.colors.onSurfaceVariant,
+      );
+    }
+    if (s.media?.errors[(member.id, s.selfId)] != null) {
+      return (
+        label: '共享中 · 画面异常',
+        icon: Icons.videocam_off_outlined,
+        color: context.colors.error,
+      );
+    }
+    if (s.media?.hasFrame(member.id) != true) {
+      return (
+        label: '共享中 · 等待画面',
+        icon: Icons.hourglass_empty_rounded,
+        color: context.colors.primary,
+      );
+    }
+    return (
+      label: member.id == s.selfId ? '正在共享 · 本机预览' : '共享中 · 已显示画面',
+      icon: Icons.screen_share_outlined,
+      color: context.sharingColor,
+    );
+  }
+
+  Widget _picture(Member member) {
     final renderer = s.media?.rendererFor(member.id);
     final error = s.media?.errors[(member.id, s.selfId)];
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (renderer != null && renderer.srcObject != null)
+          RTCVideoView(
+            renderer,
+            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+            mirror: false,
+          ),
+        if (s.media?.hasFrame(member.id) != true || error != null)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (error == null)
+                    SizedBox(
+                      width: 23,
+                      height: 23,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: context.colors.primary,
+                      ),
+                    )
+                  else
+                    Icon(
+                      Icons.wifi_off_rounded,
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  const SizedBox(height: 12),
+                  Text(
+                    error ?? '正在连接画面…',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: context.colors.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _step(Member current, List<Member> streams, int delta) {
+    if (streams.length < 2) return;
+    final index = streams.indexWhere((m) => m.id == current.id);
+    _openStream(streams[(index + delta) % streams.length].id);
+  }
+
+  double _swipeDistance = 0;
+
+  Widget _otherStreams(Member active, List<Member> streams) {
+    final others = streams.where((m) => m.id != active.id).toList();
+    return ColoredBox(
+      color: context.colors.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: SectionLabel('其他共享'),
+          ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              itemCount: others.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final member = others[index];
+                final status = _videoStatus(member);
+                final ready =
+                    s.media?.hasFrame(member.id) == true &&
+                    s.media?.errors[(member.id, s.selfId)] == null;
+                return Material(
+                  color: context.colors.surfaceContainer,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: context.colors.outlineVariant),
+                  ),
+                  child: InkWell(
+                    onTap: () => _openStream(member.id),
+                    child: Column(
+                      children: [
+                        AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: ready
+                              ? _picture(member)
+                              : Center(
+                                  child: Tooltip(
+                                    message: status.label,
+                                    child: Icon(
+                                      status.icon,
+                                      color: status.color,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  member.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const Icon(Icons.open_in_full_rounded, size: 14),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stage(Member member, List<Member> streams) {
+    final multiple = streams.length > 1;
+    final status = _videoStatus(member);
+    final controlsColor = context.colors.surface.withValues(alpha: .96);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: context.colors.surfaceContainerLowest),
+      foregroundDecoration: BoxDecoration(
+        border: Border.all(color: context.colors.outlineVariant),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Semantics(
+            button: true,
+            label: _controlsVisible ? '隐藏观看控件' : '显示观看控件',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _controlsVisible = !_controlsVisible),
+              onHorizontalDragStart: multiple
+                  ? (_) => _swipeDistance = 0
+                  : null,
+              onHorizontalDragUpdate: multiple
+                  ? (d) => _swipeDistance += d.delta.dx
+                  : null,
+              onHorizontalDragEnd: multiple
+                  ? (d) {
+                      final velocity = d.primaryVelocity ?? 0;
+                      if (_swipeDistance.abs() >= 48 || velocity.abs() >= 400) {
+                        _step(
+                          member,
+                          streams,
+                          (_swipeDistance == 0 ? velocity : _swipeDistance) < 0
+                              ? 1
+                              : -1,
+                        );
+                      }
+                    }
+                  : null,
+              child: _picture(member),
+            ),
+          ),
+          if (s.sharing && !_controlsVisible)
+            Positioned(
+              bottom: 8,
+              right: 8,
+              child: FilledButton.icon(
+                style: _actionStyle(destructive: true),
+                onPressed: s.mediaBusy ? null : s.stopSharing,
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: const Text('停止共享'),
+              ),
+            ),
+          if (_controlsVisible) ...[
+            Align(
+              alignment: Alignment.topCenter,
+              child: Material(
+                color: controlsColor,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      const Brand(compact: true),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: WindowDragArea(
+                          child: Text(
+                            member.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: status.label,
+                        child: Icon(status.icon, size: 18, color: status.color),
+                      ),
+                      IconButton(
+                        tooltip: '查看房间成员',
+                        icon: const Icon(Icons.people_outline),
+                        onPressed: _showMembers,
+                      ),
+                      IconButton(
+                        tooltip: '返回画廊',
+                        icon: const Icon(Icons.grid_view_rounded),
+                        onPressed: _openGallery,
+                      ),
+                      const WindowControls(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Material(
+                  color: controlsColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: context.colors.outlineVariant),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (multiple) ...[
+                        IconButton(
+                          tooltip: '上一路共享',
+                          icon: const Icon(Icons.chevron_left),
+                          onPressed: () => _step(member, streams, -1),
+                        ),
+                        PopupMenuButton<String>(
+                          borderRadius: iconRadius,
+                          tooltip: '选择共享画面',
+                          initialValue: member.id,
+                          onSelected: _openStream,
+                          itemBuilder: (_) => [
+                            for (final m in streams)
+                              PopupMenuItem(value: m.id, child: Text(m.name)),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 12,
+                            ),
+                            child: Text(
+                              '${streams.indexWhere((m) => m.id == member.id) + 1} / ${streams.length}',
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '下一路共享',
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: () => _step(member, streams, 1),
+                        ),
+                      ],
+                      if (s.sharing)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.colors.error,
+                            minimumSize: const Size(64, 48),
+                          ),
+                          onPressed: s.mediaBusy ? null : s.stopSharing,
+                          child: const Text('停止共享'),
+                        )
+                      else
+                        IconButton(
+                          tooltip: '共享我的屏幕',
+                          icon: const Icon(Icons.screen_share_outlined),
+                          onPressed: s.mediaBusy || _picking ? null : _share,
+                        ),
+                      IconButton(
+                        tooltip: '隐藏观看控件',
+                        icon: const Icon(Icons.visibility_off_outlined),
+                        onPressed: () =>
+                            setState(() => _controlsVisible = false),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tile(Member member) {
+    final status = _videoStatus(member);
+    final radius = controlRadius;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: context.colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(17),
+        borderRadius: radius,
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
         border: Border.all(
           color: member.id == s.selfId
               ? context.sharingColor.withValues(alpha: .35)
@@ -422,10 +794,13 @@ class _RoomState extends State<Room> {
         children: [
           Container(
             color: context.colors.surface,
-            padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
             child: Row(
               children: [
-                Icon(Icons.circle, size: 6, color: context.sharingColor),
+                Tooltip(
+                  message: status.label,
+                  child: Icon(status.icon, size: 16, color: status.color),
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -436,13 +811,10 @@ class _RoomState extends State<Room> {
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      setState(() => _focused = focused ? null : member.id),
-                  tooltip: focused ? '返回画廊' : '聚焦观看',
+                  onPressed: () => _openStream(member.id),
+                  tooltip: '聚焦观看',
                   icon: Icon(
-                    focused
-                        ? Icons.close_fullscreen_rounded
-                        : Icons.open_in_full_rounded,
+                    Icons.open_in_full_rounded,
                     size: 16,
                     color: context.colors.onSurfaceVariant,
                   ),
@@ -452,59 +824,9 @@ class _RoomState extends State<Room> {
           ),
           Expanded(
             child: GestureDetector(
-              onDoubleTap: () =>
-                  setState(() => _focused = focused ? null : member.id),
-              onTap: focused
-                  ? null
-                  : () => setState(() => _focused = member.id),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (renderer != null && renderer.srcObject != null)
-                    RTCVideoView(
-                      renderer,
-                      objectFit:
-                          RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                      mirror: false,
-                    ),
-                  if (renderer == null ||
-                      renderer.srcObject == null ||
-                      error != null)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (error == null)
-                              SizedBox(
-                                width: 23,
-                                height: 23,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: context.colors.primary,
-                                ),
-                              )
-                            else
-                              Icon(
-                                Icons.wifi_off_rounded,
-                                color: context.colors.onSurfaceVariant,
-                              ),
-                            const SizedBox(height: 12),
-                            Text(
-                              error ?? '正在连接画面…',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: context.colors.onSurfaceVariant,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _openStream(member.id),
+              child: _picture(member),
             ),
           ),
         ],
@@ -512,7 +834,19 @@ class _RoomState extends State<Room> {
     );
   }
 
-  Widget _toolbar(double width) {
+  Widget _toolbar(double width, {required bool wide}) {
+    // Leave space for a full IPv4 address, copy action and connection status.
+    final inset = width >= 800 ? appWindowInset : 16.0;
+    final available = width - 2 * inset;
+    // Equal side columns keep the three controls centered regardless of address length.
+    final stacked = width < 740;
+    final buttonWidth = stacked
+        ? ((available - 2 * actionGap) / 3).clamp(0.0, 152.0).floorToDouble()
+        : ((available - 400) / 3).clamp(104.0, 152.0).floorToDouble();
+    final status = StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true);
+    final statusOnLeft = stacked || width >= 1060;
+    final qualityEnabled = !s.sharing && !s.mediaBusy && !_picking;
+    void toggleMembers() => setState(() => _membersOpen = !_membersOpen);
     final address = Row(
       children: [
         Flexible(
@@ -539,60 +873,61 @@ class _RoomState extends State<Room> {
             color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
-        const SizedBox(width: 8),
-        if (width >= 650)
-          StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true),
+        if (statusOnLeft) ...[const SizedBox(width: 8), status],
       ],
     );
-    final quality = PopupMenuButton<ShareQuality>(
-      color: context.colors.surfaceContainerHigh,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: context.colors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      initialValue: _quality,
-      enabled: !s.sharing && !s.mediaBusy,
-      tooltip: s.sharing ? '停止后可修改画质' : '共享画质',
-      onSelected: (v) => setState(() => _quality = v),
-      itemBuilder: (_) => [
-        for (final quality in ShareQuality.values)
-          PopupMenuItem(
-            value: quality,
-            child: Text('${quality.label}  ·  ${quality.detail}'),
+    final quality = SizedBox(
+      width: buttonWidth,
+      height: actionHeight,
+      child: Material(
+        key: const ValueKey('quality-action'),
+        color: _qualityOpen
+            ? context.colors.primaryContainer
+            : Colors.transparent,
+        shape: controlShape,
+        clipBehavior: Clip.antiAlias,
+        child: PopupMenuButton<ShareQuality>(
+          // Open above the toolbar, leaving the active trigger visible.
+          offset: Offset(
+            0,
+            -(ShareQuality.values.length * actionHeight + 3 * actionGap),
           ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        child: Row(
-          children: [
-            Icon(
-              Icons.tune_rounded,
-              size: 17,
-              color: context.colors.onSurfaceVariant,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              _quality.label,
-              style: TextStyle(
-                fontSize: 12,
-                color: context.colors.onSurfaceVariant,
+          menuPadding: const EdgeInsets.symmetric(vertical: actionGap),
+          borderRadius: controlRadius,
+          clipBehavior: Clip.antiAlias,
+          enabled: qualityEnabled,
+          tooltip: s.sharing ? '停止后可修改画质' : '共享画质',
+          onOpened: () => setState(() => _qualityOpen = true),
+          onCanceled: () => setState(() => _qualityOpen = false),
+          onSelected: (v) => setState(() {
+            _quality = v;
+            _qualityOpen = false;
+          }),
+          itemBuilder: (_) => [
+            for (final option in ShareQuality.values)
+              PopupMenuItem(
+                value: option,
+                height: actionHeight,
+                child: ChoiceMenuLabel(
+                  label: option.label,
+                  detail: option.detail,
+                  selected: option == _quality,
+                ),
               ),
-            ),
-            const SizedBox(width: 5),
-            Icon(
-              Icons.expand_more,
-              size: 16,
-              color: context.colors.onSurfaceVariant,
-            ),
           ],
+          child: Center(
+            child: OptionsLabel(
+              _quality.label,
+              enabled: qualityEnabled,
+              expanded: _qualityOpen,
+            ),
+          ),
         ),
       ),
     );
     final share = FilledButton.icon(
       key: const ValueKey('share-screen'),
-      style: _actionStyle(destructive: s.sharing),
+      style: _actionStyle(destructive: s.sharing, width: buttonWidth),
       onPressed: s.mediaBusy || _picking
           ? null
           : s.sharing
@@ -604,6 +939,8 @@ class _RoomState extends State<Room> {
               height: 17,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
+          : buttonWidth < 132
+          ? null
           : Icon(
               s.sharing
                   ? Icons.stop_circle_outlined
@@ -615,34 +952,72 @@ class _RoomState extends State<Room> {
             ? '正在处理…'
             : s.sharing
             ? '停止共享'
+            : buttonWidth < 104
+            ? '共享屏幕'
             : '共享我的屏幕',
       ),
     );
+    final controls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: wide && _membersOpen ? '收起成员列表' : '查看房间成员',
+          child: Semantics(
+            selected: wide && _membersOpen,
+            child: TextButton.icon(
+              key: const ValueKey('members-action'),
+              style: actionStyle(width: buttonWidth),
+              onPressed: wide ? toggleMembers : _showMembers,
+              icon: Icon(
+                wide && _membersOpen ? Icons.people : Icons.people_outline,
+                size: 18,
+              ),
+              label: Text(
+                buttonWidth < 104 ? '成员' : '成员 (${s.members.length})',
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: actionGap),
+        share,
+        const SizedBox(width: actionGap),
+        quality,
+      ],
+    );
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: width >= 1000 ? 28 : 16,
-        vertical: 16,
-      ),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceContainer,
-        border: Border(top: BorderSide(color: context.colors.outlineVariant)),
-      ),
-
-      child: width < 600
+      key: const ValueKey('room-toolbar'),
+      padding: EdgeInsets.symmetric(horizontal: inset, vertical: _barPadding),
+      color: context.colors.surfaceContainer,
+      child: stacked
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                address,
-                Row(children: [quality, const Spacer(), share]),
+                SizedBox(height: _addressHeight, child: address),
+                controls,
               ],
             )
           : Row(
               children: [
                 Expanded(child: address),
-                const SizedBox(width: 12),
-                quality,
-                const SizedBox(width: 12),
-                share,
+                controls,
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (!statusOnLeft)
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: status,
+                          ),
+                        ),
+                      if (wide) ...[
+                        const SizedBox(width: actionGap),
+                        _leaveButton(width: buttonWidth),
+                      ],
+                    ],
+                  ),
+                ),
               ],
             ),
     );

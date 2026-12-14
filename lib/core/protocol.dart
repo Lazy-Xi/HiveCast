@@ -36,23 +36,27 @@ class Member {
   const Member({
     required this.id,
     required this.name,
+    this.platform = '',
     this.sharing = false,
     this.generation = '',
   });
   final String id;
   final String name;
+  final String platform;
   final bool sharing;
   final String generation;
 
   factory Member.fromJson(Map<String, dynamic> json) => Member(
     id: json['id'] as String,
     name: json['name'] as String,
+    platform: json['platform'] as String? ?? '',
     sharing: json['sharing'] == true,
     generation: json['generation'] as String? ?? '',
   );
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    'platform': platform,
     'sharing': sharing,
     'generation': generation,
   };

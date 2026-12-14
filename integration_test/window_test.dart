@@ -43,7 +43,12 @@ void main() {
               closeRequests++;
               return false;
             },
-            child: const Center(child: Text('HiveCast · 内置标题栏验收')),
+            child: const Row(
+              children: [
+                Expanded(child: WindowDragArea(child: Text('HiveCast'))),
+                WindowControls(),
+              ],
+            ),
           ),
         ),
       ),
@@ -60,15 +65,24 @@ void main() {
     expect(window.minimumSize.width, 760);
     expect(window.minimumSize.height, 520);
     await expectSystemCorners();
-    await tester.tap(find.byTooltip('最大化'));
-    await waitUntil(
-      () => window.isMaximized && find.byTooltip('还原').evaluate().isNotEmpty,
-      '最大化并更新按钮',
-    );
-    await tester.pump();
-    expect(window.isShaped, isFalse);
-    await tester.tap(find.byTooltip('还原'));
-    await waitUntil(() => !window.isMaximized, '还原');
+    final initialSize = tester.view.physicalSize;
+    for (var cycle = 0; cycle < 3; cycle++) {
+      await tester.tap(find.byTooltip('最大化'));
+      await waitUntil(
+        () => window.isMaximized && find.byTooltip('还原').evaluate().isNotEmpty,
+        '最大化并更新按钮',
+      );
+      await tester.pumpAndSettle();
+      expect(window.isShaped, isFalse);
+      expect(find.byType(WindowControls), findsOneWidget);
+      await tester.tap(find.byTooltip('还原'));
+      await waitUntil(
+        () => !window.isMaximized &&
+            tester.view.physicalSize == initialSize &&
+            find.byTooltip('最大化').evaluate().isNotEmpty,
+        '还原原始窗口尺寸和控件',
+      );
+    }
     await expectSystemCorners();
     window.setSize(const Size(1000, 680).toNative(), false);
     await waitUntil(() => (window.size.width - 1000).abs() < 3, '窗口尺寸变化');

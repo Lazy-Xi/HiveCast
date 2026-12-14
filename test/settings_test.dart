@@ -1,3 +1,5 @@
+import 'package:material_ui/material_ui.dart' show ThemeMode;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -16,9 +18,11 @@ void main() {
       first.updateRoomName('设计评审');
       first.updateDeviceName('演示设备');
       expect(first.roomName, '设计评审');
+      first.updateThemeMode(ThemeMode.dark);
       await first.flush();
       first.dispose();
       final restored = await AppSettings.load(file: file);
+      expect(restored.themeMode, ThemeMode.dark);
       expect(restored.deviceName, '演示设备');
       expect(restored.roomName, '设计评审');
       restored.updateRoomName('');

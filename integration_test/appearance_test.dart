@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hivecast/main.dart';
 import 'package:hivecast/core/settings.dart';
 import 'package:hivecast/ui/desktop_frame.dart';
+import 'package:hivecast/ui/style.dart';
+import 'package:hivecast/ui/address_menu.dart';
 import 'package:window_manager/window_manager.dart' as native;
 
 void main() {
@@ -75,8 +77,16 @@ void main() {
       find.byKey(const ValueKey('local-address')),
     );
     final menuRect = tester.getRect(find.byType(PopupMenuItem<String>).first);
-    expect(menuRect.width, closeTo(fieldRect.width, 1));
+    expect(
+      tester.getSize(find.byType(AddressMenu)).width,
+      closeTo(fieldRect.width, 1),
+    );
     expect(menuRect.left, closeTo(fieldRect.left, 1));
+    expect(menuRect.height, actionHeight);
+    final interfaces = tester.widgetList<ChoiceMenuLabel>(
+      find.byType(ChoiceMenuLabel),
+    );
+    expect(interfaces.where((item) => item.selected), hasLength(1));
     Navigator.of(tester.element(find.byType(PopupMenuItem<String>).first))
         .pop();
     await tester.pumpAndSettle();
@@ -158,7 +168,7 @@ void main() {
         tester.getSize(find.widgetWithText(FilledButton, '创建房间')).height,
         48,
       );
-      expect(tester.widget<Text>(find.text('开启一场共鸣')).style!.fontSize, 26);
+      expect(tester.widget<Text>(find.text('设置本机房间')).style!.fontSize, 22);
       final card = tester.getRect(
         find.byKey(const ValueKey('connection-panel')),
       );
@@ -184,8 +194,8 @@ void main() {
     await capture('room-min');
     final leave = find.byKey(const ValueKey('leave-room'));
     final share = find.byKey(const ValueKey('share-screen'));
-    expect(tester.getSize(leave).height, 52);
-    expect(tester.getSize(share).height, 52);
+    expect(tester.getSize(leave).height, 48);
+    expect(tester.getSize(share).height, 48);
     expect(
       tester.widget<FilledButton>(leave).style!.padding!.resolve({}),
       tester.widget<FilledButton>(share).style!.padding!.resolve({}),
@@ -217,8 +227,7 @@ void main() {
         null,
       );
     }
-    ScaffoldMessenger.of(tester.element(address)).hideCurrentSnackBar();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
     desktop.window.setSize(const Size(980, 640).toNative(), false);
     await tester.pumpAndSettle();
     await capture('room');

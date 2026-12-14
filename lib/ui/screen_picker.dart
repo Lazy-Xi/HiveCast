@@ -42,14 +42,13 @@ class _ScreenPickerState extends State<ScreenPicker> {
   @override
   Widget build(BuildContext context) => Dialog(
     backgroundColor: context.colors.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     child: ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: 760,
         maxHeight: MediaQuery.sizeOf(context).height * .85,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,7 +58,7 @@ class _ScreenPickerState extends State<ScreenPicker> {
                 const Expanded(
                   child: Text(
                     '选择要共享的屏幕',
-                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                   ),
                 ),
                 IconButton(
@@ -69,7 +68,7 @@ class _ScreenPickerState extends State<ScreenPicker> {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               '整个显示器的内容都会对房间内的成员可见。',
               style: TextStyle(
@@ -81,12 +80,16 @@ class _ScreenPickerState extends State<ScreenPicker> {
             Flexible(
               child: _error != null
                   ? Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(_error!),
-                          TextButton(onPressed: _load, child: const Text('重试')),
+                          TextButton(
+                            style: dialogActionStyle,
+                            onPressed: _load,
+                            child: const Text('重试'),
+                          ),
                         ],
                       ),
                     )
@@ -97,7 +100,7 @@ class _ScreenPickerState extends State<ScreenPicker> {
                     )
                   : _sources!.isEmpty
                   ? const Padding(
-                      padding: EdgeInsets.all(32),
+                      padding: EdgeInsets.symmetric(vertical: 24),
                       child: Text('没有找到可共享的显示器，请在已登录的图形桌面中重试。'),
                     )
                   : SingleChildScrollView(
@@ -118,7 +121,7 @@ class _ScreenPickerState extends State<ScreenPicker> {
                       ),
                     ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Icon(
@@ -138,16 +141,18 @@ class _ScreenPickerState extends State<ScreenPicker> {
                 ),
               ],
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 TextButton(
+                  style: dialogActionStyle,
                   onPressed: () => Navigator.pop(context),
                   child: const Text('取消'),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: actionGap),
                 FilledButton.icon(
+                  style: dialogActionStyle,
                   onPressed:
                       _selected == null || _sources == null || _error != null
                       ? null
@@ -167,13 +172,15 @@ class _ScreenPickerState extends State<ScreenPicker> {
     final selected = _selected?.id == source.id;
     return InkWell(
       onTap: () => setState(() => _selected = source),
-      borderRadius: BorderRadius.circular(15),
+      borderRadius: controlRadius,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: selected
-              ? context.colors.primary.withValues(alpha: .08)
+              ? context.colors.primaryContainer
               : Colors.transparent,
           border: Border.all(
             color: selected
@@ -181,12 +188,12 @@ class _ScreenPickerState extends State<ScreenPicker> {
                 : context.colors.outlineVariant,
             width: 2,
           ),
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: controlRadius,
         ),
         child: Column(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: iconRadius,
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: source.thumbnail == null
