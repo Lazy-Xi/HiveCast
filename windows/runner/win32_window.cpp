@@ -91,7 +91,9 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     WNDCLASS window_class{};
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.lpszClassName = kWindowClassName;
-    window_class.style = CS_HREDRAW | CS_VREDRAW;
+    // Flutter owns the client pixels. Don't invalidate the whole host whenever
+    // the compositor changes the frame during maximize/restore.
+    window_class.style = 0;
     window_class.cbClsExtra = 0;
     window_class.cbWndExtra = 0;
     window_class.hInstance = GetModuleHandle(nullptr);
@@ -135,7 +137,7 @@ bool Win32Window::Create(const std::wstring& title,
   double scale_factor = dpi / 96.0;
 
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -197,13 +199,25 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
+    case WM_ERASEBKGND:
+      if (child_content_ != nullptr) return 1;
+      break;
+
     case WM_SIZE: {
-      RECT rect = GetClientArea();
-      if (child_content_ != nullptr) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
+      if (!child_content_ || wparam == SIZE_MINIMIZED) return 0;
+      const RECT rect = GetClientArea();
+      const int width = rect.right - rect.left;
+      const int height = rect.bottom - rect.top;
+      if (width <= 0 || height <= 0) return 0;
+      RECT current{};
+      if (GetClientRect(child_content_, &current) &&
+          current.right == width && current.bottom == height) {
+        return 0;
       }
+      // Let the engine present the resized frame instead of forcing a
+      // synchronous UpdateWindow while the backing surface is changing.
+      SetWindowPos(child_content_, nullptr, 0, 0, width, height,
+                   SWP_NOZORDER | SWP_NOACTIVATE | SWP_DEFERERASE);
       return 0;
     }
 
