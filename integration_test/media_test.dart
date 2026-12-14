@@ -47,6 +47,21 @@ void main() {
           create: true,
         );
         expect(host.connected, isTrue, reason: host.error);
+        final hostId = host.selfId!;
+        final sources = await desktopCapturer.getSources(
+          types: [SourceType.Screen],
+        );
+        expect(sources, isNotEmpty, reason: '需要可交互的 Windows 桌面');
+        await host.startSharing(sources.first, ShareQuality.balanced);
+        expect(host.sharing, isTrue, reason: host.error);
+        expect(host.media!.localStream!.getAudioTracks(), isEmpty);
+        final preview = host.media!.localRenderer!;
+        await waitUntil(() => preview.videoWidth > 0, '本机预览');
+        final initial = (preview.videoWidth, preview.videoHeight);
+        final sizes = {initial};
+        void recordSize() =>
+            sizes.add((preview.videoWidth, preview.videoHeight));
+        preview.addListener(recordSize);
         await viewer.connect(
           ip: '127.0.0.1',
           port: port,
@@ -54,17 +69,12 @@ void main() {
           create: false,
         );
         expect(viewer.connected, isTrue, reason: viewer.error);
-        final hostId = host.selfId!;
         expect(viewer.roomName, host.roomName);
         final viewerId = viewer.selfId!;
-        final sources = await desktopCapturer.getSources(
-          types: [SourceType.Screen],
-        );
-        expect(sources, isNotEmpty, reason: '需要可交互的 Windows 桌面');
-        await host.startSharing(sources.first, ShareQuality.smooth);
-        expect(host.sharing, isTrue, reason: host.error);
-        expect(host.media!.localStream!.getAudioTracks(), isEmpty);
         await waitUntil(() => received(viewer, hostId), '第一路桌面画面');
+        await Future<void>.delayed(const Duration(seconds: 3));
+        preview.removeListener(recordSize);
+        expect(sizes, {initial}, reason: '首位观看者加入时本机预览尺寸应保持稳定');
         await viewer.startSharing(sources.first, ShareQuality.smooth);
         expect(viewer.sharing, isTrue, reason: viewer.error);
         expect(viewer.media!.localStream!.getAudioTracks(), isEmpty);

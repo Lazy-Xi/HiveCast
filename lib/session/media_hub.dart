@@ -2,15 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/android_platform.dart';
 import '../core/protocol.dart';
+import 'screen_video.dart';
 
 enum ShareQuality {
-  smooth('流畅', '720p · 15 fps', 1280, 720, 15),
-  balanced('均衡', '1080p · 24 fps', 1920, 1080, 24),
-  sharp('清晰', '1080p · 30 fps', 1920, 1080, 30);
+  smooth('流畅', '720p · 15 fps', 1280, 720, 15, 2000),
+  balanced('均衡', '1080p · 24 fps', 1920, 1080, 24, 5000),
+  sharp('清晰', '1080p · 30 fps', 1920, 1080, 30, 8000);
 
   const ShareQuality(
     this.label,
@@ -18,9 +20,10 @@ enum ShareQuality {
     this.width,
     this.height,
     this.fps,
+    this.startKbps,
   );
   final String label, detail;
-  final int width, height, fps;
+  final int width, height, fps, startKbps;
 }
 
 class _Link {
@@ -111,6 +114,12 @@ class MediaHub {
       }
       renderer = RTCVideoRenderer();
       await renderer.initialize();
+      if (kDebugMode) {
+        final preview = renderer;
+        preview.onResize = () => debugPrint(
+          'HiveCast preview ${preview.videoWidth}x${preview.videoHeight}',
+        );
+      }
       final firstFrame = Completer<void>();
       renderer.onFirstFrameRendered = () {
         if (!firstFrame.isCompleted) firstFrame.complete();
@@ -156,6 +165,7 @@ class MediaHub {
       track.onEnded = null;
       await track.stop();
     }
+    localRenderer?.onResize = null;
     localRenderer?.srcObject = null;
     await localRenderer?.dispose();
     localRenderer = null;
@@ -200,10 +210,22 @@ class MediaHub {
           final link = await _create(selfId, m.id, generation);
           for (final track in localStream!.getVideoTracks()) {
             final sender = await link.peer.addTrack(track, localStream!);
+            // Desktop merges the preference into native parameters. Avoid
+            // round-tripping immutable encoding fields through Dart.
+            final params = Platform.isAndroid
+                ? sender.parameters
+                : RTCRtpParameters();
+            params.degradationPreference =
+                RTCDegradationPreference.MAINTAIN_RESOLUTION;
+            if (kDebugMode) {
+              debugPrint(
+                'HiveCast adding viewer at '
+                '${localRenderer?.videoWidth}x${localRenderer?.videoHeight}',
+              );
+            }
             if (Platform.isAndroid) {
               // Android captures at device resolution. Limit the outgoing video
               // while keeping the screen aspect ratio in both orientations.
-              final params = sender.parameters;
               final width = localRenderer!.videoWidth;
               final height = localRenderer!.videoHeight;
               final scale = math.max(
@@ -214,9 +236,14 @@ class MediaHub {
                 encoding.maxFramerate = _quality.fps;
                 encoding.scaleResolutionDownBy = math.max(1.0, scale);
               }
-              if (params.encodings?.isNotEmpty == true) {
-                await sender.setParameters(params);
+            }
+            try {
+              if (!await sender.setParameters(params)) {
+                debugPrint('HiveCast screen sender settings rejected');
               }
+            } catch (error) {
+              // Older backends may not support the degradation preference.
+              debugPrint('HiveCast screen sender settings unavailable: $error');
             }
           }
           final offer = await link.peer.createOffer({
@@ -331,12 +358,19 @@ class MediaHub {
     }
     if (link == null) return;
     if (kind == 'offer' || kind == 'answer') {
-      await link.peer.setRemoteDescription(
-        RTCSessionDescription(
-          payload['sdp'] as String?,
-          payload['type'] as String?,
-        ),
-      );
+      final sdp = payload['sdp'] as String?;
+      final type = payload['type'] as String?;
+      final tuned = kind == 'answer' && publisher == selfId && sdp != null
+          ? screenVideoAnswer(sdp, _quality.startKbps)
+          : sdp;
+      try {
+        await link.peer.setRemoteDescription(
+          RTCSessionDescription(tuned, type),
+        );
+      } catch (_) {
+        if (tuned == sdp) rethrow;
+        await link.peer.setRemoteDescription(RTCSessionDescription(sdp, type));
+      }
       link.remoteReady = true;
       for (final candidate in link.pending) {
         await link.peer.addCandidate(candidate);
