@@ -15,15 +15,15 @@ if (-not $BrowserPath) { throw 'Pass a Chromium browser executable with -Browser
 
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 try {
-    # The tile supplies a stable backdrop on system surfaces with unknown colors.
-    $dark = Get-Content -Raw -Encoding UTF8 -LiteralPath "$brand/hivecast-dark.svg"
-    $tile = $dark.Replace('</defs>', '</defs><rect width="256" height="256" rx="50" fill="#20201E"/>')
-    [IO.File]::WriteAllText("$work/tile.svg", $tile)
+    # Transparent shell icon with mid-tone teal for both light and dark backgrounds.
+    $light = Get-Content -Raw -Encoding UTF8 -LiteralPath "$brand/hivecast.svg"
+    $icon = $light.Replace('#105864', '#0B9189')
+    [IO.File]::WriteAllText("$work/icon.svg", $icon)
     foreach ($name in 'hivecast-light', 'hivecast-dark', 'hivecast') {
         $source = switch ($name) {
             'hivecast-light' { "$brand/hivecast.svg" }
             'hivecast-dark'  { "$brand/hivecast-dark.svg" }
-            'hivecast'       { "$work/tile.svg" }
+            'hivecast'       { "$work/icon.svg" }
         }
         $png = "$work/$name.png"
         $uri = [uri]::new([IO.Path]::GetFullPath($source)).AbsoluteUri
