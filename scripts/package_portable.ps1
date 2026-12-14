@@ -22,7 +22,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Portable launcher configuration failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Payload packer build failed.' }
 & (Join-Path $buildDirectory 'Release\payload_packer.exe') $releasePath $payloadPath
 if ($LASTEXITCODE -ne 0) { throw 'Payload compression failed.' }
-& cmake -S (Join-Path $PSScriptRoot 'portable') -B $buildDirectory "-DPAYLOAD_FILE=$payloadPath"
+$version = (Get-Item -LiteralPath (Join-Path $releasePath 'hivecast.exe')).VersionInfo
+$versionParts = $version.FileMajorPart, $version.FileMinorPart, $version.FileBuildPart, $version.FilePrivatePart
+& cmake -S (Join-Path $PSScriptRoot 'portable') -B $buildDirectory "-DPAYLOAD_FILE=$payloadPath" `
+    "-DAPP_VERSION=$($version.FileVersion)" "-DAPP_VERSION_PARTS=$($versionParts -join ',')"
 if ($LASTEXITCODE -ne 0) { throw 'Portable payload configuration failed.' }
 & cmake --build $buildDirectory --config Release --target HiveCast
 if ($LASTEXITCODE -ne 0) { throw 'Portable launcher build failed.' }
