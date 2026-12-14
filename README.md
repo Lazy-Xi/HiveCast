@@ -17,18 +17,18 @@ HiveCast 让同一局域网里的多台电脑和 Android 设备同时共享屏�
 
 ## 启动应用
 
-每台参与设备都需要运行 HiveCast。按系统选择安装包，本地打包产物位于 `dist/`。
+每台参与设备都需要运行 HiveCast。按系统选择安装包，本地打包产物位于 `dist/`，文件名中的版本号取自 `pubspec.yaml`。
 
 | 系统 | 文件 | 启动方式 |
 | --- | --- | --- |
-| Android | `HiveCast-Android.apk` | 将 APK 安装到手机或平板，连接房主所在的局域网。 |
-| Windows | `HiveCast-Windows-x64.exe` | 双击运行。首次启动会解压内置组件，后续启动复用缓存。 |
-| Windows | `HiveCast-Windows-x64.zip` | 完整解压，在解压目录运行 `hivecast.exe`。 |
-| Linux 桌面 | `HiveCast-Linux-x64.run` | 在文件所在目录执行下面两行命令。首次运行会校验并解压应用。 |
+| Android | `HiveCast-v2.0.1+4-Android.apk` | 将 APK 安装到手机或平板，连接房主所在的局域网。 |
+| Windows | `HiveCast-v2.0.1+4-Windows-x64.exe` | 双击运行。首次启动会解压内置组件，后续启动复用缓存。 |
+| Windows | `HiveCast-v2.0.1+4-Windows-x64.zip` | 完整解压，在解压目录运行 `hivecast.exe`。 |
+| Linux 桌面 | `HiveCast-v2.0.1+4-Linux-x64.run` | 在文件所在目录执行下面两行命令。首次运行会校验并解压应用。 |
 
 ```sh
-chmod +x HiveCast-Linux-x64.run
-./HiveCast-Linux-x64.run
+chmod +x HiveCast-v2.0.1+4-Linux-x64.run
+./HiveCast-v2.0.1+4-Linux-x64.run
 ```
 
 同一份 Linux 单文件已在 Ubuntu 22.04.5、Debian 13 和 Fedora 44 的 x86-64 虚拟 X11 桌面启动验证。桌面需要 GTK 3、OpenGL ES、X11 和 PulseAudio 客户端库。使用 Fedora 最小系统时，`libglvnd-gles` 提供所需的 `libGLESv2.so.2`。
@@ -75,7 +75,15 @@ flutter test
 | 启动开发版 | `flutter run -d windows` | `flutter run -d linux` |
 | 构建发布文件到 `dist/` | `.\scripts\package.ps1` | `bash scripts/package_linux.sh` |
 
-Android 构建需要 Android SDK。运行 `flutter build apk --release` 生成通用 APK，Windows 下也可运行 `.\scripts\package_android.ps1` 输出到 `dist/HiveCast-Android.apk`。当前本地侧载包使用开发机调试签名，最低支持 Android 7.0（API 24），目标 SDK 为 36。
+Android 发布包最低支持 Android 7.0（API 24），目标 SDK 为 36。Gradle 只生成未签名的发布 APK。在 Windows 上配置 Android SDK 和 JDK 17 以上版本，运行 `.\scripts\package_android.ps1`，在本机弹窗输入密钥库密码。脚本默认使用用户目录中的 `hivecast-release.jks`，核对原发布证书指纹并验签后才复制 APK 到 `dist/`。
+
+要同时签署 Linux 包，先将相同版本的 `.run` 放入 `dist/`，再运行 `.\scripts\package_android.ps1 -SignLinux`。Windows 包不签名。Linux 使用独立签名，运行前请从可信渠道核对证书的 SHA-256 指纹，再执行以下命令，确认输出为 `Verified OK`。
+
+```bash
+file=HiveCast-v2.0.1+4-Linux-x64.run
+openssl x509 -in "$file.pem" -noout -fingerprint -sha256
+openssl dgst -sha256 -verify <(openssl x509 -in "$file.pem" -pubkey -noout) -signature "$file.sig" "$file"
+```
 
 推送后发布 GitHub Release 时，标签应指向本次构建的提交。将 Windows 单文件、Windows ZIP 和已验证的 Linux 单文件作为附件，并在发布说明中列出实测发行版。
 

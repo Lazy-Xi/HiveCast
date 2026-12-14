@@ -13,7 +13,8 @@ try {
     $releaseDirectory = Join-Path $projectRoot 'build\windows\x64\runner\Release'
     $distributionDirectory = Join-Path $projectRoot 'dist'
     New-Item -ItemType Directory -Force -Path $distributionDirectory | Out-Null
-    $archivePath = Join-Path $distributionDirectory 'HiveCast-Windows-x64.zip'
+    $version = & "$PSScriptRoot/package_version.ps1"
+    $archivePath = Join-Path $distributionDirectory "HiveCast-v$version-Windows-x64.zip"
     Compress-Archive -Path (Join-Path $releaseDirectory '*') -DestinationPath $archivePath -Force
     Get-FileHash -LiteralPath $archivePath -Algorithm SHA256
     & (Join-Path $PSScriptRoot 'package_portable.ps1') -ReleaseDirectory $releaseDirectory

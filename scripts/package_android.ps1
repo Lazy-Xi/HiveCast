@@ -1,15 +1,39 @@
-param()
+param(
+    [switch]$SkipBuild,
+    [switch]$SignLinux,
+    [string]$KeyStore = (Join-Path $HOME 'hivecast-release.jks')
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
-    flutter build apk --release
-    if ($LASTEXITCODE -ne 0) { throw "Android 构建失败 ($LASTEXITCODE)" }
-    $apk = Join-Path $root 'build/app/outputs/flutter-apk/app-release.apk'
-    $dist = New-Item -ItemType Directory -Path (Join-Path $root 'dist') -Force
-    $target = Join-Path $dist.FullName 'HiveCast-Android.apk'
-    Copy-Item -LiteralPath $apk -Destination $target
-    Get-FileHash -LiteralPath $target -Algorithm SHA256
+    if (-not $SkipBuild) {
+        flutter build apk --release
+        if ($LASTEXITCODE -ne 0) { throw "Android build failed ($LASTEXITCODE)" }
+    }
+    $version = & "$PSScriptRoot/package_version.ps1"
+    $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
+    $tools = Get-ChildItem "$sdk/build-tools/*/lib/apksigner.jar" |
+        Where-Object { $_.Directory.Parent.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+    if (-not $tools) { throw 'Android build-tools apksigner not found' }
+    $java = Join-Path $env:JAVA_HOME 'bin/java.exe'
+    $apk = 'build/app/outputs/apk/release/app-release-unsigned.apk'
+    $aapt = Join-Path $tools.Directory.Parent.FullName 'aapt.exe'
+    $manifest = & $aapt dump badging $apk | Select-Object -First 1
+    if ($manifest -notmatch "name='icu.lazyxi.hivecast' versionCode='(\d+)' versionName='([^']+)'" -or
+        "$($Matches[2])+$($Matches[1])" -ne $version) { throw 'Unexpected APK version or application ID' }
+    $null = New-Item -ItemType Directory -Path dist -Force
+    $signed = "build/HiveCast-v$version-Android.apk"
+    $inputs = @($KeyStore, $apk, $signed)
+    if ($SignLinux) { $inputs += "dist/HiveCast-v$version-Linux-x64.run" }
+    & $java -cp $tools.FullName scripts/SignRelease.java @inputs
+    if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
+    $result = & $java -jar $tools.FullName verify --verbose --print-certs $signed
+    if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
+    $result | Select-String 'certificate SHA-256 digest|Verified using v[23] scheme'
+    Copy-Item -LiteralPath $signed -Destination dist -Force
+    Get-FileHash -LiteralPath "dist/HiveCast-v$version-Android.apk" -Algorithm SHA256
 } finally {
     Pop-Location
 }

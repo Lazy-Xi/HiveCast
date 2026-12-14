@@ -7,6 +7,8 @@ case "$(uname -m)" in
   aarch64) arch=arm64 ;;
   *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
+version=$(awk '/^version:/ { sub(/\r$/, "", $2); print $2; exit }' pubspec.yaml)
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9_.-]+)?(\+[0-9]+)?$ ]] || { echo "Invalid pubspec version" >&2; exit 1; }
 flutter build linux --release "$@"
 bundle="build/linux/$arch/release/bundle"
 test -x "$bundle/hivecast"
@@ -15,7 +17,7 @@ stage=$(mktemp -d dist/.linux-package.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 tar -C "$bundle" -czf "$stage/payload" .
 digest=$(sha256sum "$stage/payload" | cut -d' ' -f1)
-output="$stage/HiveCast-Linux-$arch.run"
+output="$stage/HiveCast-v$version-Linux-$arch.run"
 printf '#!/bin/sh\nset -eu\ndigest=%s\n' "$digest" > "$output"
 cat >> "$output" <<'LAUNCHER'
 umask 077
@@ -40,4 +42,4 @@ LAUNCHER
 cat "$stage/payload" >> "$output"
 chmod 755 "$output"
 mv -f "$output" dist/
-echo "dist/HiveCast-Linux-$arch.run"
+echo "dist/${output##*/}"

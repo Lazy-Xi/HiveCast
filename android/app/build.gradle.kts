@@ -28,13 +28,7 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // The sideload package uses the same local development key across builds.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
-        }
-    }
+    // scripts/package_android.ps1 signs release builds outside Gradle.
 }
 
 kotlin {

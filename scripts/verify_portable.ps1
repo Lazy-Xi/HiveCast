@@ -1,8 +1,12 @@
 param(
-    [string]$Executable = (Join-Path $PSScriptRoot '..\dist\HiveCast-Windows-x64.exe')
+    [string]$Executable
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+if (-not $Executable) {
+    $version = & "$PSScriptRoot/package_version.ps1"
+    $Executable = Join-Path $projectRoot "dist/HiveCast-v$version-Windows-x64.exe"
+}
 $releaseDirectory = Join-Path $projectRoot 'build\windows\x64\runner\Release'
 $payload = Join-Path $projectRoot 'build\portable\payload.bin'
 $identity = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
