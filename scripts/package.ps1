@@ -20,6 +20,7 @@ try {
     Compress-Archive -Path (Join-Path $releaseDirectory '*') -DestinationPath $archivePath -Force
     Get-FileHash -LiteralPath $archivePath -Algorithm SHA256
     & (Join-Path $PSScriptRoot 'package_portable.ps1') -ReleaseDirectory $releaseDirectory
+    & (Join-Path $PSScriptRoot 'package_installer.ps1') -ReleaseDirectory $releaseDirectory
 } finally {
     Pop-Location
 }

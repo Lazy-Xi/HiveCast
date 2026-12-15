@@ -30,6 +30,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Portable payload configuration failed.' }
 & cmake --build $buildDirectory --config Release --target HiveCast
 if ($LASTEXITCODE -ne 0) { throw 'Portable launcher build failed.' }
 $packageVersion = & "$PSScriptRoot/package_version.ps1"
-$destination = Join-Path $distributionDirectory "HiveCast-v$packageVersion-Windows-x64.exe"
+$destination = Join-Path $distributionDirectory "HiveCast-v$packageVersion-Windows-x64-Portable.exe"
 Copy-Item -LiteralPath (Join-Path $buildDirectory 'Release\HiveCast.exe') -Destination $destination -Force
 Get-FileHash -LiteralPath $destination -Algorithm SHA256
