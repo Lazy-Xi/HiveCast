@@ -12,6 +12,29 @@ import 'style.dart';
 class DesktopWindow {
   DesktopWindow._(this.window);
   final native.Window window;
+  VoidCallback? _restoreLobby;
+
+  void setInRoom(bool connected) {
+    if (connected == (_restoreLobby != null)) return;
+    if (!connected) {
+      final restore = _restoreLobby!;
+      _restoreLobby = null;
+      restore();
+      return;
+    }
+    final bounds = window.bounds;
+    final maximized = window.isMaximized;
+    _restoreLobby = () {
+      if (maximized) {
+        if (!window.isMaximized) window.maximize();
+      } else {
+        if (window.isMaximized) window.unmaximize();
+        window.bounds = bounds;
+      }
+    };
+    if (!maximized) window.maximize();
+  }
+
   static Future<DesktopWindow> attach() async {
     const channel = MethodChannel('hivecast/window');
     final handle = await channel.invokeMethod<int>('getHandle');

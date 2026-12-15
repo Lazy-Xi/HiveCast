@@ -118,6 +118,32 @@ void main() {
     ));
   });
 
+  test('browser badge survives a change in sharing state', () async {
+    final host = await join('host', host: true);
+    final viewer = Client(
+      await WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+    );
+    clients.add(viewer);
+    viewer.send({
+      'type': 'hello',
+      'version': 1,
+      'name': 'Alex',
+      'platform': 'web',
+      'browser': 'edge',
+    });
+    await viewer.waitFor((m) => m['type'] == 'welcome');
+    viewer.send({'type': 'sharing', 'active': true, 'generation': 'stream'});
+    final snapshot = await host.waitFor(
+      (m) =>
+          m['type'] == 'members' &&
+          (m['members'] as List).last['sharing'] == true,
+    );
+    final member = (snapshot['members'] as List).last as Map;
+    expect(member['name'], 'Alex');
+    expect(member['platform'], 'web');
+    expect(member['browser'], 'edge');
+  });
+
   test('IPv4 validation and protocol shape', () {
     expect(RoomAddress.tryParse('192.168.1.12:45900')?.port, 45900);
     expect(RoomAddress.tryParse('192.168.1.12')?.port, defaultPort);
@@ -306,5 +332,42 @@ void main() {
     });
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(host.messages.where((m) => m['type'] == 'relay'), isEmpty);
+  });
+  test('preview shows current members without registering or exposing signaling data', () async {
+    final host = await join('host', host: true);
+    host.send({
+      'type': 'sharing',
+      'active': true,
+      'generation': 'private-stream-id',
+    });
+    await host.waitFor(
+      (m) =>
+          m['type'] == 'members' &&
+          (m['members'] as List).first['sharing'] == true,
+    );
+    final http = HttpClient();
+    addTearDown(() => http.close(force: true));
+    Future<List> preview() async {
+      final response = await (await http.getUrl(
+        Uri.parse('http://127.0.0.1:${server.port}/api/room'),
+      )).close();
+      expect(response.statusCode, 200);
+      expect(response.headers.value('cache-control'), 'no-store');
+      final body = await utf8.decoder.bind(response).join();
+      expect(body, isNot(contains('private-stream-id')));
+      expect(body, isNot(contains(host.id)));
+      final json = jsonDecode(body) as Map;
+      expect(json['roomName'], '设计讨论');
+      expect(json.keys, unorderedEquals(['roomName', 'members']));
+      return json['members'] as List;
+    }
+
+    final first = await preview();
+    expect(first, hasLength(1));
+    expect(first.single['host'], true);
+    expect(first.single['sharing'], true);
+    final peer = await join('viewer');
+    expect((peer.messages.first['members'] as List), hasLength(2));
+    expect((await preview()).map((m) => m['name']), ['host', 'viewer']);
   });
 }

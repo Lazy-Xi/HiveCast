@@ -34,7 +34,7 @@ class TrayService {
       _menu = native.Menu.create();
       if (_tray == null || _menu == null) throw StateError('无法创建系统托盘');
       _tray!.icon = _image;
-      _tray!.setTooltip('HiveCast · 右键退出');
+      _tray!.setTooltip(applicationName);
       final show = native.MenuItem.createWithLabelAndType(
         '打开 HiveCast',
         native.MenuItemType.normal,

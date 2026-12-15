@@ -21,6 +21,34 @@ const iconShape = RoundedRectangleBorder(borderRadius: iconRadius);
 const actionHeight = 48.0;
 const actionGap = 8.0;
 
+class RoundedMenuItem<T> extends PopupMenuItem<T> {
+  const RoundedMenuItem({
+    super.key,
+    required super.value,
+    required super.child,
+    this.selected = false,
+  }) : super(height: actionHeight);
+
+  final bool selected;
+
+  @override
+  PopupMenuItemState<T, RoundedMenuItem<T>> createState() =>
+      _RoundedMenuItemState<T>();
+}
+
+class _RoundedMenuItemState<T>
+    extends PopupMenuItemState<T, RoundedMenuItem<T>> {
+  @override
+  Widget build(BuildContext context) => Material(
+    shape: controlShape,
+    clipBehavior: Clip.antiAlias,
+    color: widget.selected
+        ? context.colors.primaryContainer
+        : Colors.transparent,
+    child: super.build(context),
+  );
+}
+
 /// The ink surface and hit target use the same bounds, including on desktop.
 ButtonStyle actionStyle({
   required double width,
@@ -169,61 +197,26 @@ class OptionsLabel extends StatelessWidget {
 
 class AppNotice {
   OverlayEntry? _entry;
-  Timer? _timer;
 
   void show(BuildContext context, String message, {bool error = false}) {
     dismiss();
     final entry = OverlayEntry(
-      builder: (context) {
-        final colors = context.colors;
-        return SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 44, 16, 0),
-              child: Semantics(
-                liveRegion: true,
-                child: Material(
-                  elevation: 3,
-                  color: colors.surfaceContainerHigh,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: controlRadius,
-                    side: BorderSide(color: colors.outlineVariant),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          error
-                              ? Icons.error_outline
-                              : Icons.check_circle_outline,
-                          size: 18,
-                          color: error ? colors.error : context.sharingColor,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(child: Text(message)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 32),
+          child: NoticeBubble(
+            message: message,
+            error: error,
+            onDismiss: dismiss,
           ),
-        );
-      },
+        ),
+      ),
     );
     _entry = entry;
     Overlay.of(context).insert(entry);
-    _timer = Timer(Duration(seconds: error ? 5 : 2), dismiss);
   }
 
   void dismiss() {
-    _timer?.cancel();
     _entry?.remove();
     _entry?.dispose();
     _entry = null;
@@ -432,15 +425,18 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
     ),
     tooltipTheme: TooltipThemeData(
-      waitDuration: Duration(milliseconds: 400),
+      waitDuration: const Duration(milliseconds: 400),
+      verticalOffset: actionHeight / 2 + 12,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       textStyle: TextStyle(
         fontFamily: appFontFamily,
-        fontSize: 11,
-        color: scheme.onSurface,
+        fontSize: 12,
+        height: 1.4,
+        color: scheme.onInverseSurface,
       ),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        color: scheme.inverseSurface,
+        borderRadius: iconRadius,
       ),
     ),
     dividerColor: scheme.outlineVariant,
@@ -603,41 +599,6 @@ class _NoticeBubbleState extends State<NoticeBubble> {
       ),
     );
   }
-}
-
-class ErrorStrip extends StatelessWidget {
-  const ErrorStrip({super.key, required this.message, required this.onDismiss});
-  final String message;
-  final VoidCallback onDismiss;
-  @override
-  Widget build(BuildContext context) => Container(
-    color: context.colors.errorContainer,
-    padding: const EdgeInsets.only(left: 20, right: 8, top: 4, bottom: 4),
-    child: Row(
-      children: [
-        Icon(
-          Icons.info_outline,
-          color: context.colors.onErrorContainer,
-          size: 20,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            message,
-            style: TextStyle(
-              color: context.colors.onErrorContainer,
-              fontSize: 13,
-            ),
-          ),
-        ),
-        IconButton(
-          onPressed: onDismiss,
-          tooltip: '关闭提示',
-          icon: const Icon(Icons.close, size: 18),
-        ),
-      ],
-    ),
-  );
 }
 
 class SectionLabel extends StatelessWidget {

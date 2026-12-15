@@ -9,14 +9,23 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../core/browser_kind.dart';
+import '../core/linux_distribution.dart';
 import '../core/protocol.dart';
 import '../core/signaling_server.dart';
 import 'media_hub.dart';
 
 class SessionController extends ChangeNotifier {
-  SessionController({this.redirect, this.canCapture});
+  SessionController({
+    this.redirect,
+    this.checkCapture,
+    this.browser = BrowserKind.other,
+  });
+  final BrowserKind browser;
+  LinuxDistribution distribution = LinuxDistribution.other;
   final void Function(String address, String instance)? redirect;
-  final bool Function()? canCapture;
+  final String? Function()? checkCapture;
+  String? captureRestriction;
   WebSocketChannel? _socket;
   Timer? _heartbeat;
   DateTime _lastMessage = DateTime.now();
@@ -44,6 +53,22 @@ class SessionController extends ChangeNotifier {
   bool get sharing => media?.sharing == true;
   void _changed() {
     if (!_disposed) notifyListeners();
+  }
+
+  /// Used by the isolated, disconnected room shown behind the web join form.
+  void updatePreview(Map<String, dynamic>? data) {
+    if (connected || busy || _disposed) return;
+    final snapshot = (data?['members'] as List? ?? const [])
+        .cast<Map<String, dynamic>>();
+    final host = snapshot.indexWhere((entry) => entry['host'] == true);
+    members = [
+      for (final (index, entry) in snapshot.indexed)
+        Member.fromJson({...entry, 'id': 'preview-$index'}),
+    ];
+    hostId = host < 0 ? null : 'preview-$host';
+    roomName = data?['roomName'] as String? ?? '共享房间';
+    error = data == null ? '暂时无法获取成员' : null;
+    _changed();
   }
 
   void clearError() {
@@ -79,6 +104,9 @@ class SessionController extends ChangeNotifier {
         await _server!.start(ip, port, name: roomName ?? '$name的房间');
       }
       _name = name;
+      if (!kIsWeb && Platform.isLinux) {
+        distribution = await LinuxDistribution.local;
+      }
       await _attach(
         '$ip:${_server?.port ?? port}',
         epoch,
@@ -122,6 +150,7 @@ class SessionController extends ChangeNotifier {
           final data = decodeMessage(raw);
           switch (data['type']) {
             case 'welcome':
+              captureRestriction = checkCapture?.call();
               address = target;
               _instance = data['instance'] as String?;
               _backup = data['backup'] as Map<String, dynamic>?;
@@ -193,6 +222,9 @@ class SessionController extends ChangeNotifier {
     _send({
       'type': 'hello',
       'platform': kIsWeb ? 'web' : Platform.operatingSystem,
+      if (kIsWeb) 'browser': browser.name,
+      if (distribution != LinuxDistribution.other)
+        'distribution': distribution.name,
       'version': protocolVersion,
       'name': _name,
       'hostToken': ?token,
@@ -332,8 +364,9 @@ class SessionController extends ChangeNotifier {
     _enqueue(() async {
       try {
         if (epoch != _epoch) return;
-        if (canCapture?.call() == false) {
-          error = '当前浏览器或地址不支持屏幕采集，请使用支持共享的安全连接或原生客户端。';
+        captureRestriction = checkCapture?.call();
+        if (captureRestriction != null) {
+          error = captureRestriction;
           return;
         }
         await hub.start(source, quality);

@@ -12,6 +12,7 @@ import 'ui/style.dart';
 import 'ui/desktop_frame.dart';
 import 'ui/tray_service.dart';
 import 'core/settings.dart';
+import 'core/app_info.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -80,6 +81,7 @@ class HiveCastAppState extends State<HiveCastApp> {
     super.initState();
     settings = widget.settings ?? AppSettings.memory();
     if (widget.desktop != null) {
+      session.addListener(_syncRoomWindow);
       try {
         _tray = TrayService(onShow: _show, onExit: _exitFromTray)..start();
       } catch (e) {
@@ -88,6 +90,8 @@ class HiveCastAppState extends State<HiveCastApp> {
       }
     }
   }
+
+  void _syncRoomWindow() => widget.desktop?.setInRoom(session.connected);
 
   void _show() {
     final window = widget.desktop?.window;
@@ -118,6 +122,7 @@ class HiveCastAppState extends State<HiveCastApp> {
   @override
   void dispose() {
     _tray?.dispose();
+    session.removeListener(_syncRoomWindow);
     session.dispose();
     if (widget.settings == null) settings.dispose();
     super.dispose();
@@ -128,7 +133,8 @@ class HiveCastAppState extends State<HiveCastApp> {
     listenable: settings,
     builder: (context, _) => MaterialApp(
       themeMode: settings.themeMode,
-      title: 'HiveCast · 局域网屏幕共享',
+      title: applicationName,
+      themeAnimationDuration: Duration.zero,
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       darkTheme: appTheme,
@@ -142,21 +148,21 @@ class HiveCastAppState extends State<HiveCastApp> {
             child: ColoredBox(
               color: context.colors.surface,
               child: SafeArea(
-                child: Column(
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
+                    session.connected
+                        ? Room(session: session, settings: settings)
+                        : Lobby(session: session, settings: settings),
                     if (session.error != null || settings.error != null)
-                      ErrorStrip(
+                      NoticeBubble(
+                        key: ValueKey((session.error, settings.error)),
                         message: session.error ?? settings.error!,
-                        onDismiss: () {
-                          session.clearError();
-                          settings.dismissError();
-                        },
+                        error: true,
+                        onDismiss: session.error != null
+                            ? session.clearError
+                            : settings.dismissError,
                       ),
-                    Expanded(
-                      child: session.connected
-                          ? Room(session: session)
-                          : Lobby(session: session, settings: settings),
-                    ),
                   ],
                 ),
               ),

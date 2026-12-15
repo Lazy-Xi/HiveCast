@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:io';
 
-import 'package:flutter/widgets.dart' show SizedBox;
+import 'package:flutter/widgets.dart' show SizedBox, Text, ValueKey;
 import 'package:integration_test/integration_test.dart';
 import 'package:hivecast/main.dart' as app;
 import 'package:hivecast/ui/style.dart';
@@ -23,7 +23,10 @@ void main() {
       tester.widget<app.HiveCastApp>(find.byType(app.HiveCastApp)).desktop,
       isNotNull,
     );
-    expect(find.text('连接到房间'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('lobby-title'))).data,
+      '加入房间',
+    );
     expect(find.byTooltip('最小化'), findsOneWidget);
     final state = tester.state<app.HiveCastAppState>(
       find.byType(app.HiveCastApp),
@@ -32,7 +35,7 @@ void main() {
       state.tray?.available,
       isTrue,
       reason: tester
-          .widgetList<ErrorStrip>(find.byType(ErrorStrip))
+          .widgetList<NoticeBubble>(find.byType(NoticeBubble))
           .map((e) => e.message)
           .join('; '),
     );

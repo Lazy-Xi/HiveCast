@@ -6,6 +6,7 @@ import '../session/session_controller.dart';
 import 'address_menu.dart';
 import 'desktop_frame.dart';
 import 'style.dart';
+import 'theme_settings_button.dart';
 
 class Lobby extends StatefulWidget {
   const Lobby({super.key, required this.session, required this.settings});
@@ -88,6 +89,7 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
 class _LobbyState extends State<Lobby> {
   final _notice = AppNotice();
   final _form = GlobalKey<FormState>();
+  final _addressField = GlobalKey<FormFieldState<String>>();
   late final TextEditingController _room;
   final _ip = TextEditingController();
   final _port = TextEditingController(text: '$defaultPort');
@@ -113,6 +115,7 @@ class _LobbyState extends State<Lobby> {
         _addresses = addresses;
         if (!addresses.any((a) => a.ip == _selected)) {
           _selected = addresses.firstOrNull?.ip;
+          _addressField.currentState?.didChange(_selected);
         }
       });
     } catch (_) {
@@ -141,7 +144,7 @@ class _LobbyState extends State<Lobby> {
 
   Future<void> _submit() async {
     if (widget.session.busy) return;
-    final port = int.tryParse(_port.text);
+    final port = _create ? int.tryParse(_port.text) : defaultPort;
     if (port == null || port < 1024 || port > 65535) {
       setState(() => _advanced = true);
       WidgetsBinding.instance.addPostFrameCallback(
@@ -152,7 +155,7 @@ class _LobbyState extends State<Lobby> {
     if (!_form.currentState!.validate()) return;
     final address = _create
         ? RoomAddress(_selected!, port)
-        : RoomAddress.tryParse(_ip.text, fallbackPort: port)!;
+        : RoomAddress.tryParse(_ip.text)!;
     final name = widget.settings.deviceName;
     final roomName = _create ? _room.text.trim() : null;
     final create = _create;
@@ -308,50 +311,9 @@ class _LobbyState extends State<Lobby> {
   Widget _preferences() => Row(
     children: [
       Expanded(child: _deviceName()),
-      IconButton(
-        tooltip: '设置',
-        onPressed: _showSettings,
-        icon: const Icon(Icons.settings_outlined, size: 21),
-      ),
+      ThemeSettingsButton(settings: widget.settings),
     ],
   );
-
-  Future<void> _showSettings() async {
-    final mode = await showDialog<ThemeMode>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('设置'),
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 8, 24, 8),
-            child: Text('主题'),
-          ),
-          for (final option in const {
-            ThemeMode.light: '浅色',
-            ThemeMode.dark: '深色',
-            ThemeMode.system: '跟随系统',
-          }.entries)
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              selected: widget.settings.themeMode == option.key,
-              leading: Icon(switch (option.key) {
-                ThemeMode.light => Icons.light_mode_outlined,
-                ThemeMode.dark => Icons.dark_mode_outlined,
-                ThemeMode.system => Icons.brightness_auto_outlined,
-              }),
-              title: Text(option.value),
-              trailing: widget.settings.themeMode == option.key
-                  ? const Icon(Icons.check_rounded)
-                  : null,
-              onTap: () => Navigator.pop(context, option.key),
-            ),
-        ],
-      ),
-    );
-    if (mode == null || !mounted) return;
-    widget.settings.updateThemeMode(mode);
-    await widget.settings.flush();
-  }
 
   Widget _deviceName() {
     final name = widget.settings.deviceName;
@@ -361,13 +323,13 @@ class _LobbyState extends State<Lobby> {
       onEnter: (_) => setState(() => _nameHovered = true),
       onExit: (_) => setState(() => _nameHovered = false),
       child: Tooltip(
-        message: '$name · 修改设备名称',
+        message: '修改设备名称',
         child: InkWell(
           borderRadius: iconRadius,
           onFocusChange: (value) => setState(() => _nameFocused = value),
           onTap: widget.session.busy ? null : _renameDevice,
           child: Container(
-            height: compact ? 48 : 36,
+            height: actionHeight,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
@@ -420,7 +382,8 @@ class _LobbyState extends State<Lobby> {
           const SizedBox(height: 24),
         ],
         Text(
-          _create ? '设置本机房间' : '连接到房间',
+          _create ? '创建房间' : '加入房间',
+          key: const ValueKey('lobby-title'),
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
@@ -497,60 +460,64 @@ class _LobbyState extends State<Lobby> {
                       enabled: !widget.session.busy,
                       onFieldSubmitted: (_) => _submit(),
                       decoration: const InputDecoration(
-                        hintText: '192.168.1.12',
+                        hintText: '192.168.1.12:$defaultPort',
                         prefixIcon: Icon(Icons.lan_outlined, size: 20),
                       ),
                       validator: (v) => RoomAddress.tryParse(v ?? '') != null
                           ? null
+                          : (v ?? '').contains(':')
+                          ? '请输入 IPv4:端口（1024–65535）'
                           : '请输入有效的 IPv4 地址',
                     ),
                 ],
               ),
             ),
-            AnimatedSize(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topRight,
-              child: _advanced
-                  ? Padding(
-                      padding: const EdgeInsets.only(left: 12),
-                      child: SizedBox(
-                        width: compact ? 102 : 144,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _label('信令端口'),
-                            TextFormField(
-                              key: const ValueKey('signal-port'),
-                              controller: _port,
-                              enabled: !widget.session.busy,
-                              keyboardType: TextInputType.number,
-                              onFieldSubmitted: (_) => _submit(),
-                              decoration: const InputDecoration(
-                                prefixIcon: SizedBox.shrink(),
-                                prefixIconConstraints: BoxConstraints.tightFor(
-                                  width: 12,
-                                  height: actionHeight,
+            if (_create)
+              AnimatedSize(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topRight,
+                child: _advanced
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: SizedBox(
+                          width: compact ? 102 : 144,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _label('信令端口'),
+                              TextFormField(
+                                key: const ValueKey('signal-port'),
+                                controller: _port,
+                                enabled: !widget.session.busy,
+                                keyboardType: TextInputType.number,
+                                onFieldSubmitted: (_) => _submit(),
+                                decoration: const InputDecoration(
+                                  prefixIcon: SizedBox.shrink(),
+                                  prefixIconConstraints:
+                                      BoxConstraints.tightFor(
+                                        width: 12,
+                                        height: actionHeight,
+                                      ),
+                                  contentPadding: EdgeInsets.only(right: 12),
                                 ),
-                                contentPadding: EdgeInsets.only(right: 12),
+                                validator: (v) {
+                                  final value = int.tryParse(v ?? '');
+                                  return value == null ||
+                                          value < 1024 ||
+                                          value > 65535
+                                      ? '1024–65535'
+                                      : null;
+                                },
                               ),
-                              validator: (v) {
-                                final value = int.tryParse(v ?? '');
-                                return value == null ||
-                                        value < 1024 ||
-                                        value > 65535
-                                    ? '1024–65535'
-                                    : null;
-                              },
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
           ],
         ),
       ],
@@ -564,22 +531,23 @@ class _LobbyState extends State<Lobby> {
         const SizedBox(height: 16),
         Row(
           children: [
-            Semantics(
-              expanded: _advanced,
-              child: OutlinedButton(
-                style: actionStyle(width: compact ? 124 : 160),
-                onPressed: () => setState(() => _advanced = !_advanced),
-                child: OptionsLabel('高级设置', expanded: _advanced),
+            if (_create)
+              Semantics(
+                expanded: _advanced,
+                child: OutlinedButton(
+                  style: actionStyle(width: compact ? 124 : 160),
+                  onPressed: () => setState(() => _advanced = !_advanced),
+                  child: OptionsLabel('高级设置', expanded: _advanced),
+                ),
               ),
-            ),
             const Spacer(),
             SizedBox(
               width: compact ? 124 : 160,
               height: actionHeight,
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  maximumSize: const Size(double.infinity, 48),
+                  minimumSize: const Size.fromHeight(actionHeight),
+                  maximumSize: const Size(double.infinity, actionHeight),
                   padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 24),
                   textStyle: const TextStyle(
                     fontFamily: appFontFamily,
@@ -626,8 +594,14 @@ class _LobbyState extends State<Lobby> {
       );
       final menuHeight = menu.height;
       final above = size.width >= 760 && size.height < 420 + menuHeight;
+      final address = _addresses.where((a) => a.ip == _selected).firstOrNull;
+      final label = address == null
+          ? (_loading ? '正在读取网卡…' : '请选择网卡地址')
+          : constraints.maxWidth < 280
+          ? address.ip
+          : '${address.ip}  ·  ${address.interfaceName}';
       return FormField<String>(
-        key: ValueKey(_selected),
+        key: _addressField,
         initialValue: _selected,
         validator: (v) => v == null ? '没有可用地址，请连接局域网后刷新' : null,
         builder: (field) => PopupMenuButton<String>(
@@ -675,19 +649,24 @@ class _LobbyState extends State<Lobby> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    _addresses
-                            .where((a) => a.ip == _selected)
-                            .map(
-                              (a) => constraints.maxWidth < 280
-                                  ? a.ip
-                                  : '${a.ip}  ·  ${a.interfaceName}',
-                            )
-                            .firstOrNull ??
-                        (_loading ? '正在读取网卡…' : '请选择网卡地址'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyLarge,
+                  child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: _addressTransition,
+                    child: Align(
+                      key: ValueKey(_selected),
+                      alignment: Alignment.centerLeft,
+                      heightFactor: 1,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -710,6 +689,18 @@ class _LobbyState extends State<Lobby> {
     },
   );
 
+  static Widget _addressTransition(Widget child, Animation<double> animation) =>
+      FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween(
+            begin: const Offset(0, .25),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      );
+
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
     child: Text(
@@ -729,8 +720,9 @@ class _LobbyState extends State<Lobby> {
         child: InkWell(
           borderRadius: controlRadius,
           onTap: widget.session.busy ? null : () => _switchMode(create),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Container(
+            height: actionHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
                 Icon(

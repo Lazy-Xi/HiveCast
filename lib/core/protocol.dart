@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'browser_kind.dart';
+import 'linux_distribution.dart';
+
 const defaultPort = 45888;
 const protocolVersion = 1;
 
@@ -37,12 +40,16 @@ class Member {
     required this.id,
     required this.name,
     this.platform = '',
+    this.browser = BrowserKind.other,
+    this.distribution = LinuxDistribution.other,
     this.sharing = false,
     this.generation = '',
   });
   final String id;
   final String name;
   final String platform;
+  final BrowserKind browser;
+  final LinuxDistribution distribution;
   final bool sharing;
   final String generation;
 
@@ -50,6 +57,8 @@ class Member {
     id: json['id'] as String,
     name: json['name'] as String,
     platform: json['platform'] as String? ?? '',
+    browser: BrowserKind.parse(json['browser']),
+    distribution: LinuxDistribution.parse(json['distribution']),
     sharing: json['sharing'] == true,
     generation: json['generation'] as String? ?? '',
   );
@@ -57,6 +66,9 @@ class Member {
     'id': id,
     'name': name,
     'platform': platform,
+    if (platform == 'linux' && distribution != LinuxDistribution.other)
+      'distribution': distribution.name,
+    if (browser != BrowserKind.other) 'browser': browser.name,
     'sharing': sharing,
     'generation': generation,
   };

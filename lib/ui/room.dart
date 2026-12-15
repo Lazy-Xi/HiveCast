@@ -9,13 +9,24 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/protocol.dart';
+import '../core/settings.dart';
 import '../session/media_hub.dart';
 import '../session/session_controller.dart';
 import 'screen_picker.dart';
 import 'style.dart';
+import 'browser_icon.dart';
+import 'desktop_system_icon.dart';
+import 'theme_settings_button.dart';
 
 class Room extends StatefulWidget {
-  const Room({super.key, required this.session});
+  const Room({
+    super.key,
+    required this.session,
+    required this.settings,
+    this.joinDialog,
+  });
+  final Widget? joinDialog;
+  final AppSettings settings;
   final SessionController session;
   @override
   State<Room> createState() => _RoomState();
@@ -65,8 +76,53 @@ class _RoomState extends State<Room> {
   ShareQuality _quality = ShareQuality.balanced;
   SessionController get s => widget.session;
 
+  bool get _pending => widget.joinDialog != null;
+  bool get _canStart =>
+      !_pending && s.captureRestriction == null && !s.mediaBusy && !_picking;
+
+  Widget _viewOnlyNotice() {
+    final dark = context.colors.brightness == Brightness.dark;
+    final foreground = dark ? const Color(0xFFFFD28A) : const Color(0xFF793A00);
+    return Tooltip(
+      message: '如需共享，请使用支持屏幕采集的安全连接或 HiveCast 客户端',
+      child: Material(
+        key: const ValueKey('view-only'),
+        color: dark ? const Color(0xFF503410) : const Color(0xFFFFE6B3),
+        shape: StadiumBorder(
+          side: BorderSide(color: dark ? brandAmber : const Color(0xFFE89A25)),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40, maxWidth: 310),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 21, color: foreground),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${s.captureRestriction} · 仅可观看',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _share() async {
-    if (_picking || s.mediaBusy) return;
+    if (!_canStart) return;
     if (kIsWeb || Platform.isAndroid) {
       await s.startSharing(null, _quality);
       return;
@@ -131,7 +187,9 @@ class _RoomState extends State<Room> {
       final landscape =
           constraints.maxWidth > constraints.maxHeight &&
           constraints.maxHeight <= 480;
-      final streams = s.members.where((m) => m.sharing).toList();
+      final streams = _pending
+          ? const <Member>[]
+          : s.members.where((m) => m.sharing).toList();
       final selected = streams.where((m) => m.id == _focused).firstOrNull;
       final focus =
           selected ??
@@ -160,7 +218,7 @@ class _RoomState extends State<Room> {
             },
           },
           child: Focus(
-            autofocus: true,
+            autofocus: !_pending,
             child: Builder(
               builder: (context) {
                 final width = constraints.maxWidth;
@@ -185,7 +243,7 @@ class _RoomState extends State<Room> {
                   }
                   return _stage(focus, streams);
                 }
-                return Column(
+                final gallery = Column(
                   children: [
                     _header(width, wide: wide, streams: streams),
                     const Divider(height: 1),
@@ -195,36 +253,41 @@ class _RoomState extends State<Room> {
                           Expanded(
                             child: ColoredBox(
                               color: context.colors.surfaceContainerLow,
-                              child: Padding(
-                                padding: EdgeInsets.all(
-                                  landscape
-                                      ? 6
-                                      : wide
-                                      ? 16
-                                      : 10,
-                                ),
-                                child: streams.isEmpty
-                                    ? _empty()
-                                    : _gallery(streams),
-                              ),
+                              child:
+                                  widget.joinDialog ??
+                                  Padding(
+                                    padding: EdgeInsets.all(
+                                      landscape
+                                          ? 6
+                                          : wide
+                                          ? 16
+                                          : 10,
+                                    ),
+                                    child: streams.isEmpty
+                                        ? _empty()
+                                        : _gallery(streams),
+                                  ),
                             ),
                           ),
-                          if (wide && _membersOpen) ...[
-                            const VerticalDivider(width: 1),
-                            SizedBox(
-                              width: 224,
-                              child: Material(
-                                color: context.colors.surface,
-                                child: _members(),
-                              ),
-                            ),
-                          ],
+                          if (wide) _memberSidebar(),
                         ],
                       ),
                     ),
                     const Divider(height: 1),
                     _toolbar(width, wide: wide),
                   ],
+                );
+                if (!_pending) return gallery;
+                // Keep the form mounted when the on-screen keyboard reduces height.
+                final minimum = _barHeight(width) * 2 + 340;
+                return SingleChildScrollView(
+                  child: SizedBox(
+                    height: constraints.maxHeight.clamp(
+                      minimum,
+                      double.infinity,
+                    ),
+                    child: gallery,
+                  ),
                 );
               },
             ),
@@ -239,61 +302,123 @@ class _RoomState extends State<Room> {
     required List<Member> streams,
   }) => SizedBox(
     key: const ValueKey('room-header'),
-    height: _barHeight(width),
+    height:
+        _barHeight(width) +
+        (s.captureRestriction != null && width < 740 ? 12 : 0),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (width >= 600) ...[const Brand(), const SizedBox(width: 20)],
-          Expanded(
-            child: WindowDragArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (width < 600)
-                    const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Brand(compact: true),
-                    ),
-                  Text(
-                    s.roomName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
+          if (s.captureRestriction != null && width < 740) ...[
+            _viewOnlyNotice(),
+            const SizedBox(height: 12),
+          ],
+          Row(
+            children: [
+              if (width >= 600) ...[
+                if (s.captureRestriction != null && width >= 740 && width < 900)
+                  const AppLogo()
+                else
+                  const Brand(),
+                const SizedBox(width: 20),
+              ],
+              Expanded(
+                child: WindowDragArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (width < 600)
+                        const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Brand(compact: true),
+                        ),
+                      Text(
+                        s.roomName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
+              if (wide && streams.isNotEmpty)
+                TextButton.icon(
+                  icon: const Icon(Icons.fit_screen_outlined),
+                  label: const Text('聚焦视图'),
+                  onPressed: () => _openStream(
+                    (streams.where((m) => m.id != s.selfId).firstOrNull ??
+                            streams.first)
+                        .id,
+                  ),
+                ),
+              if (s.captureRestriction != null && width >= 740)
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: _viewOnlyNotice(),
+                ),
+              if (!wide && _pending) _leaveButton(),
+              ThemeSettingsButton(settings: widget.settings),
+              if (!wide && !_pending) _leaveButton(),
+              const WindowControls(),
+            ],
           ),
-          if (wide && streams.isNotEmpty)
-            TextButton.icon(
-              icon: const Icon(Icons.fit_screen_outlined),
-              label: const Text('聚焦视图'),
-              onPressed: () => _openStream(
-                (streams.where((m) => m.id != s.selfId).firstOrNull ??
-                        streams.first)
-                    .id,
-              ),
-            ),
-          if (!wide) _leaveButton(),
-          const WindowControls(),
         ],
       ),
     ),
   );
 
   Widget _leaveButton({double width = 128}) => FilledButton.icon(
-    onPressed: _leave,
+    onPressed: _pending ? null : _leave,
     key: const ValueKey('leave-room'),
-    style: _actionStyle(destructive: true, width: width),
+    style: _actionStyle(destructive: !_pending, width: width),
     label: Text(s.isHost ? '结束房间' : '离开房间'),
     icon: const Icon(Icons.logout_rounded, size: 19),
   );
-  Widget _members() => Column(
+  Widget _memberSidebar() => TweenAnimationBuilder<double>(
+    key: const ValueKey('member-sidebar'),
+    tween: Tween<double>(end: _membersOpen ? 1 : 0),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    curve: Curves.easeInOutCubic,
+    builder: (context, progress, child) {
+      if (progress == 0) return const SizedBox.shrink();
+      // Reveal the full-width panel without reflowing member names.
+      return ClipRect(
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: progress,
+          child: child,
+        ),
+      );
+    },
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const VerticalDivider(width: 1),
+        SizedBox(
+          width: 224,
+          child: Material(color: context.colors.surface, child: _members()),
+        ),
+      ],
+    ),
+  );
+
+  // Pin the local member and host without reordering the shared gallery.
+  Widget _members() => _memberList([
+    ...s.members.where((m) => m.id == s.selfId),
+    if (s.hostId != s.selfId) ...s.members.where((m) => m.id == s.hostId),
+    ...s.members.where((m) => m.id != s.selfId && m.id != s.hostId),
+  ]);
+
+  Widget _memberList(List<Member> members) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
@@ -303,7 +428,7 @@ class _RoomState extends State<Room> {
             const SectionLabel('房间成员'),
             const Spacer(),
             Text(
-              '${s.members.length}',
+              _pending && members.isEmpty ? '—' : '${members.length}',
               style: TextStyle(
                 color: context.colors.onSurfaceVariant,
                 fontSize: 12,
@@ -315,10 +440,16 @@ class _RoomState extends State<Room> {
       Expanded(
         child: ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          itemCount: s.members.length,
+          itemCount: _pending && members.isEmpty ? 1 : members.length,
           separatorBuilder: (_, _) => const SizedBox(height: 4),
           itemBuilder: (context, i) {
-            final member = s.members[i];
+            if (members.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(s.error ?? '正在获取成员…'),
+              );
+            }
+            final member = members[i];
             final me = member.id == s.selfId;
             final outgoing = s.media?.errors[(s.selfId, member.id)];
             final incoming = s.media?.errors[(member.id, s.selfId)];
@@ -326,12 +457,17 @@ class _RoomState extends State<Room> {
             final platform = me
                 ? (kIsWeb ? 'web' : Platform.operatingSystem)
                 : member.platform;
+            final browser = me ? s.browser : member.browser;
+            final distribution = me ? s.distribution : member.distribution;
             final (device, deviceIcon) = switch (platform) {
-              'web' => ('浏览器', Icons.language),
-              'android' => ('Android', Icons.smartphone_rounded),
-              'windows' => ('Windows', Icons.laptop_windows_rounded),
-              'linux' => ('Linux', Icons.desktop_windows_outlined),
-              _ => ('设备类型未知', Icons.devices_other_rounded),
+              'web' => (browser.label, BrowserIcon(browser, size: 17)),
+              'android' => ('Android', const Icon(Icons.smartphone_rounded)),
+              'windows' => ('Windows', const DesktopSystemIcon.windows()),
+              'linux' => (
+                distribution.label,
+                DesktopSystemIcon.linux(distribution),
+              ),
+              _ => ('设备类型未知', const Icon(Icons.devices_other_rounded)),
             };
             final messages = [
               if (outgoing != null) '发送：$outgoing',
@@ -356,10 +492,12 @@ class _RoomState extends State<Room> {
                         color: context.colors.surfaceContainerHighest,
                         borderRadius: controlRadius,
                       ),
-                      child: Icon(
-                        deviceIcon,
-                        size: 17,
-                        color: context.colors.onSurfaceVariant,
+                      child: IconTheme.merge(
+                        data: IconThemeData(
+                          size: 17,
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                        child: deviceIcon,
                       ),
                     ),
                   ),
@@ -368,12 +506,25 @@ class _RoomState extends State<Room> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${member.name}${me ? '（你）' : ''}',
-                          overflow: TextOverflow.ellipsis,
+                        DefaultTextStyle.merge(
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
+                          ),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Tooltip(
+                                  message: member.name,
+                                  child: Text(
+                                    member.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              if (me) const Text('（你）', maxLines: 1),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -415,7 +566,7 @@ class _RoomState extends State<Room> {
           ),
           const SizedBox(height: 8),
           Text(
-            '等待成员共享，或选择「共享我的屏幕」',
+            s.captureRestriction == null ? '等待成员共享，或选择「共享我的屏幕」' : '等待成员共享',
             textAlign: TextAlign.center,
             style: TextStyle(color: context.colors.onSurfaceVariant),
           ),
@@ -452,6 +603,13 @@ class _RoomState extends State<Room> {
         label: '仅观看',
         icon: Icons.visibility_outlined,
         color: context.colors.onSurfaceVariant,
+      );
+    }
+    if (_pending) {
+      return (
+        label: '共享中',
+        icon: Icons.screen_share_outlined,
+        color: context.sharingColor,
       );
     }
     if (s.media?.errors[(member.id, s.selfId)] != null) {
@@ -612,6 +770,8 @@ class _RoomState extends State<Room> {
 
   Widget _stage(Member member, List<Member> streams) {
     final multiple = streams.length > 1;
+    final noticeInBar =
+        MediaQuery.sizeOf(context).width >= 740 && _controlsVisible;
     final status = _videoStatus(member);
     final controlsColor = context.colors.surface.withValues(alpha: .96);
     return Container(
@@ -652,6 +812,16 @@ class _RoomState extends State<Room> {
               child: _picture(member),
             ),
           ),
+          if (!noticeInBar && s.captureRestriction != null)
+            Positioned(
+              top: _controlsVisible ? 60 : 8,
+              left: 8,
+              right: 8,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _viewOnlyNotice(),
+              ),
+            ),
           if (s.sharing && !_controlsVisible)
             Positioned(
               bottom: 8,
@@ -672,7 +842,14 @@ class _RoomState extends State<Room> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Row(
                     children: [
-                      const Brand(compact: true),
+                      if (MediaQuery.sizeOf(context).width < 420 ||
+                          (noticeInBar &&
+                              multiple &&
+                              s.captureRestriction != null &&
+                              MediaQuery.sizeOf(context).width < 900))
+                        const AppLogo(size: 32)
+                      else
+                        const Brand(compact: true),
                       const SizedBox(width: 12),
                       Expanded(
                         child: WindowDragArea(
@@ -697,6 +874,12 @@ class _RoomState extends State<Room> {
                         icon: const Icon(Icons.grid_view_rounded),
                         onPressed: _openGallery,
                       ),
+                      if (noticeInBar && s.captureRestriction != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _viewOnlyNotice(),
+                        ),
+                      ThemeSettingsButton(settings: widget.settings),
                       const WindowControls(),
                     ],
                   ),
@@ -725,11 +908,15 @@ class _RoomState extends State<Room> {
                         PopupMenuButton<String>(
                           borderRadius: iconRadius,
                           tooltip: '选择共享画面',
-                          initialValue: member.id,
+                          menuPadding: EdgeInsets.zero,
                           onSelected: _openStream,
                           itemBuilder: (_) => [
                             for (final m in streams)
-                              PopupMenuItem(value: m.id, child: Text(m.name)),
+                              RoundedMenuItem(
+                                value: m.id,
+                                selected: m.id == member.id,
+                                child: Text(m.name),
+                              ),
                           ],
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -760,7 +947,7 @@ class _RoomState extends State<Room> {
                         IconButton(
                           tooltip: '共享我的屏幕',
                           icon: const Icon(Icons.screen_share_outlined),
-                          onPressed: s.mediaBusy || _picking ? null : _share,
+                          onPressed: _canStart ? _share : null,
                         ),
                       IconButton(
                         tooltip: '隐藏观看控件',
@@ -849,9 +1036,17 @@ class _RoomState extends State<Room> {
     final buttonWidth = stacked
         ? ((available - 2 * actionGap) / 3).clamp(0.0, 152.0).floorToDouble()
         : ((available - 400) / 3).clamp(104.0, 152.0).floorToDouble();
-    final status = StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true);
+    final status = _pending
+        ? StatusPill(
+            '待加入',
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFFFFCA70)
+                : const Color(0xFF874600),
+            dot: true,
+          )
+        : StatusPill(s.recovering ? '正在恢复房间' : '已连接', dot: true);
     final statusOnLeft = stacked || width >= 1060;
-    final qualityEnabled = !s.sharing && !s.mediaBusy && !_picking;
+    final qualityEnabled = !s.sharing && _canStart;
     void toggleMembers() => setState(() => _membersOpen = !_membersOpen);
     final address = Row(
       children: [
@@ -896,13 +1091,13 @@ class _RoomState extends State<Room> {
           // Open above the toolbar, leaving the active trigger visible.
           offset: Offset(
             0,
-            -(ShareQuality.values.length * actionHeight + 3 * actionGap),
+            -(ShareQuality.values.length * actionHeight + actionGap),
           ),
-          menuPadding: const EdgeInsets.symmetric(vertical: actionGap),
+          menuPadding: EdgeInsets.zero,
           borderRadius: controlRadius,
           clipBehavior: Clip.antiAlias,
           enabled: qualityEnabled,
-          tooltip: s.sharing ? '停止后可修改画质' : '共享画质',
+          tooltip: s.captureRestriction ?? (s.sharing ? '停止后可修改画质' : '共享画质'),
           onOpened: () => setState(() => _qualityOpen = true),
           onCanceled: () => setState(() => _qualityOpen = false),
           onSelected: (v) => setState(() {
@@ -911,9 +1106,9 @@ class _RoomState extends State<Room> {
           }),
           itemBuilder: (_) => [
             for (final option in ShareQuality.values)
-              PopupMenuItem(
+              RoundedMenuItem(
                 value: option,
-                height: actionHeight,
+                selected: option == _quality,
                 child: ChoiceMenuLabel(
                   label: option.label,
                   detail: option.detail,
@@ -931,10 +1126,11 @@ class _RoomState extends State<Room> {
         ),
       ),
     );
+    final shareEnabled = s.sharing ? !s.mediaBusy && !_picking : _canStart;
     final share = FilledButton.icon(
       key: const ValueKey('share-screen'),
       style: _actionStyle(destructive: s.sharing, width: buttonWidth),
-      onPressed: s.mediaBusy || _picking
+      onPressed: !shareEnabled
           ? null
           : s.sharing
           ? s.stopSharing

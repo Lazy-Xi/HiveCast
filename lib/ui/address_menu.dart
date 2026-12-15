@@ -67,9 +67,9 @@ class _AddressMenuState extends State<AddressMenu> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final address in widget.addresses)
-                    PopupMenuItem<String>(
+                    RoundedMenuItem<String>(
                       value: address.ip,
-                      height: actionHeight,
+                      selected: address.ip == widget.selected,
                       child: Tooltip(
                         message: address.interfaceName,
                         excludeFromSemantics: true,

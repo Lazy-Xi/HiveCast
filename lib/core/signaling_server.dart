@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'dart:typed_data';
 
+import 'browser_kind.dart';
+import 'linux_distribution.dart';
 import 'protocol.dart';
 
 class _Guest {
@@ -53,7 +55,11 @@ class SignalingServer {
         if (!_closing &&
             request.uri.path != '/signal' &&
             (request.method == 'GET' || request.method == 'HEAD')) {
-          await _servePage(request);
+          if (request.uri.path == '/api/room') {
+            await _servePreview(request);
+          } else {
+            await _servePage(request);
+          }
           return;
         }
         if (_closing ||
@@ -86,6 +92,38 @@ class SignalingServer {
         // Malformed HTTP upgrades must not stop the listening server.
       }
     });
+  }
+
+  // No guest registration, signaling IDs, stream generations or failover data.
+  Future<void> _servePreview(HttpRequest request) async {
+    final response = request.response;
+    response.headers
+      ..contentType = ContentType.json
+      ..set('Cache-Control', 'no-store')
+      ..set('Cross-Origin-Resource-Policy', 'same-origin')
+      ..set('X-Content-Type-Options', 'nosniff');
+    if (_hostId == null) {
+      response.statusCode = HttpStatus.serviceUnavailable;
+    } else if (request.method == 'GET') {
+      response.write(
+        jsonEncode({
+          'roomName': roomName,
+          'members': [
+            for (final guest in _guests)
+              if (guest.member case final member?)
+                {
+                  'name': member.name,
+                  'host': member.id == _hostId,
+                  'platform': member.platform,
+                  'browser': member.browser.name,
+                  'distribution': member.distribution.name,
+                  'sharing': member.sharing,
+                },
+          ],
+        }),
+      );
+    }
+    await response.close();
   }
 
   Future<void> _servePage(HttpRequest request) async {
@@ -188,6 +226,12 @@ class SignalingServer {
         guest.member = Member(
           id: newId(),
           name: name.trim(),
+          distribution: platform == 'linux'
+              ? LinuxDistribution.parse(data['distribution'])
+              : LinuxDistribution.other,
+          browser: platform == 'web'
+              ? BrowserKind.parse(data['browser'])
+              : BrowserKind.other,
           platform:
               const ['windows', 'linux', 'android', 'web'].contains(platform)
               ? platform as String
@@ -241,6 +285,8 @@ class SignalingServer {
             id: member.id,
             name: member.name,
             platform: member.platform,
+            browser: member.browser,
+            distribution: member.distribution,
             sharing: active,
             generation: active ? generation : '',
           );

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,45 @@ class _SharingSession extends SessionController {
 
 void main() {
   testWidgets(
+    'device tooltip stays clear of the hover surface in both themes',
+    (tester) async {
+      final settings = AppSettings.memory(deviceName: '设备甲');
+      await tester.pumpWidget(HiveCastApp(settings: settings));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      final name = find.byKey(const ValueKey('device-name'));
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        settings.updateThemeMode(mode);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('修改设备名称'), findsOneWidget);
+        await mouse.moveTo(tester.getCenter(name));
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+        final theme = Theme.of(tester.element(name));
+        final surface = find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration == theme.tooltipTheme.decoration,
+        );
+        expect(
+          tester.getRect(name).top - tester.getRect(surface).bottom,
+          greaterThanOrEqualTo(12),
+        );
+        expect(
+          theme.tooltipTheme.textStyle!.color,
+          theme.colorScheme.onInverseSurface,
+        );
+        await mouse.moveTo(Offset.zero);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+      }
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox());
+      settings.dispose();
+    },
+  );
+
+  testWidgets(
     'room actions use equal ink surfaces and quality selection persists',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -41,7 +81,9 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: lightTheme,
-            home: Scaffold(body: Room(session: session)),
+            home: Scaffold(
+              body: Room(session: session, settings: AppSettings.memory()),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -75,6 +117,10 @@ void main() {
       }
       await tester.tap(find.byTooltip('共享画质'));
       await tester.pumpAndSettle();
+      final menu = tester.widget<PopupMenuButton<ShareQuality>>(
+        find.byType(PopupMenuButton<ShareQuality>),
+      );
+      expect(menu.menuPadding, EdgeInsets.zero);
       await tester.tap(find.text('流畅'));
       await tester.pumpAndSettle();
       expect(find.text('流畅'), findsOneWidget);
@@ -82,6 +128,33 @@ void main() {
       session.dispose();
     },
   );
+
+  testWidgets('theme changes preserve focused address and switch immediately', (
+    tester,
+  ) async {
+    final settings = AppSettings.memory();
+    await tester.pumpWidget(HiveCastApp(settings: settings));
+    final field = find.byKey(const ValueKey('host-address'));
+    await tester.enterText(field, '192.168.1.12:45900');
+    for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+      settings.updateThemeMode(mode);
+      await tester.pump();
+      final theme = Theme.of(tester.element(field));
+      expect(
+        theme.brightness,
+        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
+      expect(
+        theme.inputDecorationTheme.fillColor,
+        theme.colorScheme.surfaceContainerLow,
+      );
+      final editable = tester.widget<EditableText>(find.byType(EditableText));
+      expect(editable.focusNode.hasFocus, isTrue);
+      expect(editable.controller.text, '192.168.1.12:45900');
+    }
+    await tester.pumpWidget(const SizedBox());
+    settings.dispose();
+  });
 
   testWidgets('theme menu applies overrides and restores system brightness', (
     tester,
@@ -96,6 +169,14 @@ void main() {
     ]) {
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
+      final tiles = find.byType(ListTile);
+      for (var i = 1; i < 3; i++) {
+        expect(
+          tester.getRect(tiles.at(i)).top -
+              tester.getRect(tiles.at(i - 1)).bottom,
+          4,
+        );
+      }
       await tester.tap(find.text(option.$1));
       await tester.pumpAndSettle();
       expect(
@@ -132,15 +213,16 @@ void main() {
       List<Rect> positions() => [
         tester.getRect(join),
         tester.getRect(create),
-        tester.getRect(find.text('高级设置')),
         tester.getRect(find.byType(FilledButton)),
       ];
       final before = positions();
+      expect(before.map((r) => r.height), everyElement(actionHeight));
+      expect(
+        tester.getSize(find.byKey(const ValueKey('host-address'))).height,
+        actionHeight,
+      );
       final advanced = find.widgetWithText(OutlinedButton, '高级设置');
-      expect(tester.getSize(advanced), before.last.size);
-      final options = tester.getRect(find.byType(OptionsLabel));
-      expect(options.height, before.last.height);
-      expect(options.center.dy, before.last.center.dy);
+      expect(advanced, findsNothing);
       if (size.width >= 760) {
         final divider = tester.getRect(find.byType(Divider).first);
         expect(before.first.top - divider.bottom, before.first.left);
@@ -148,11 +230,12 @@ void main() {
         expect(size.width - before.last.right, 24);
         expect(size.height - before.last.bottom, 24);
         final name = tester.getRect(find.byKey(const ValueKey('device-name')));
-        expect(name.height, 36);
+        expect(name.height, actionHeight);
         final settings = tester.getRect(
           find.widgetWithIcon(IconButton, Icons.settings_outlined),
         );
         final separator = tester.getRect(find.byType(Divider).last);
+        expect(settings.height, actionHeight);
         expect(settings.top - separator.bottom, name.left);
         expect(size.height - settings.bottom, name.left);
         expect(208 - settings.right, name.left);
@@ -190,7 +273,9 @@ void main() {
       ];
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: Room(session: session)),
+        home: Scaffold(
+          body: Room(session: session, settings: AppSettings.memory()),
+        ),
       ),
     );
     expect(find.text('停止共享').hitTestable(), findsOneWidget);
@@ -216,7 +301,9 @@ void main() {
         ];
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: Room(session: session)),
+          home: Scaffold(
+            body: Room(session: session, settings: AppSettings.memory()),
+          ),
         ),
       );
       expect(find.text('HiveCast'), findsOneWidget);
@@ -235,9 +322,23 @@ void main() {
       expect(find.text('HiveCast'), findsOneWidget);
       tester.view.physicalSize = const Size(1280, 720);
       await tester.pump();
+      final sidebar = find.byKey(const ValueKey('member-sidebar'));
+      double panelWidth() => tester.getSize(sidebar).width;
+      final openWidth = panelWidth();
       await tester.tap(find.byTooltip('收起成员列表'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(panelWidth(), inExclusiveRange(0, openWidth));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(panelWidth(), 0);
       expect(find.text('房间成员'), findsNothing);
+      await tester.tap(find.byTooltip('查看房间成员'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(panelWidth(), inExclusiveRange(0, openWidth));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(panelWidth(), openWidth);
+      expect(find.text('房间成员'), findsOneWidget);
       await tester.tap(find.byTooltip('聚焦观看').first);
       await tester.pump();
       expect(find.text('其他共享'), findsOneWidget);
@@ -282,7 +383,9 @@ void main() {
       ];
     Future<void> render() => tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: Room(session: session)),
+        home: Scaffold(
+          body: Room(session: session, settings: AppSettings.memory()),
+        ),
       ),
     );
     await render();
@@ -340,7 +443,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const HiveCastApp());
     await tester.pump();
-    expect(find.text('连接到房间'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('lobby-title'))).data,
+      '加入房间',
+    );
     await tester.tap(find.widgetWithText(FilledButton, '加入房间'));
     await tester.pump();
     expect(find.text('请输入有效的 IPv4 地址'), findsOneWidget);
@@ -384,12 +490,12 @@ void main() {
       16,
     );
     expect(find.text('好想法，\n值得一起看。'), findsNothing);
-    await tester.tap(find.text('高级设置'));
-    await tester.pumpAndSettle();
-    expect(find.text('信令端口'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).last, 'abc');
-    await tester.tap(find.text('高级设置'));
-    await tester.pumpAndSettle();
+    expect(find.text('高级设置'), findsNothing);
+    expect(find.text('信令端口'), findsNothing);
+    await tester.enterText(
+      find.byKey(const ValueKey('host-address')),
+      '192.168.1.12:abc',
+    );
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.textContaining('1024–65535'), findsOneWidget);
@@ -408,7 +514,10 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('创建房间'));
     await tester.pumpAndSettle();
-    expect(find.text('设置本机房间'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('lobby-title'))).data,
+      '创建房间',
+    );
     expect(find.text('设备甲的房间'), findsOneWidget);
     expect(find.byKey(const ValueKey('device-name-editor')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('device-name')));
@@ -502,7 +611,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appTheme,
-          home: Scaffold(body: Room(session: session)),
+          home: Scaffold(
+            body: Room(session: session, settings: AppSettings.memory()),
+          ),
         ),
       );
       await tester.pump();

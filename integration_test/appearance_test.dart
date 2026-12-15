@@ -168,7 +168,13 @@ void main() {
         tester.getSize(find.widgetWithText(FilledButton, '创建房间')).height,
         48,
       );
-      expect(tester.widget<Text>(find.text('设置本机房间')).style!.fontSize, 22);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('lobby-title')))
+            .style!
+            .fontSize,
+        22,
+      );
       final card = tester.getRect(
         find.byKey(const ValueKey('connection-panel')),
       );

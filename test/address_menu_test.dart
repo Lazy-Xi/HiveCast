@@ -41,7 +41,13 @@ void main() {
       await t.tap(find.text('网卡'));
       await t.pumpAndSettle();
       final bounds = t.getRect(find.byType(AddressMenu));
-      final rows = find.byType(PopupMenuItem<String>);
+      final rows = find.byType(RoundedMenuItem<String>);
+      final surface = t.widget<Material>(
+        find.descendant(of: rows.first, matching: find.byType(Material)).first,
+      );
+      expect(surface.shape, controlShape);
+      expect(surface.clipBehavior, Clip.antiAlias);
+      expect(surface.color, lightTheme.colorScheme.primaryContainer);
       final first = t.getRect(rows.first);
       expect(first.top, bounds.top);
       expect(bounds.right - first.right, count > 5 ? AddressMenu.gutter : 0);
