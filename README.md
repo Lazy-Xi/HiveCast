@@ -22,7 +22,8 @@ HiveCast 让同一局域网里的多台电脑和 Android 设备同时共享屏�
 | 系统 | 文件 | 启动方式 |
 | --- | --- | --- |
 | Android | `HiveCast-v3.0.0+5-Android.apk` | 将 APK 安装到手机或平板，连接房主所在的局域网。 |
-| Windows | `HiveCast-v3.0.0+5-Windows-x64.exe` | 双击运行。首次启动会解压内置组件，后续启动复用缓存。 |
+| Windows | `HiveCast-v3.0.0+5-Windows-x64-Setup.exe` | 安装到当前用户目录，创建开始菜单快捷方式，可选桌面快捷方式。 |
+| Windows | `HiveCast-v3.0.0+5-Windows-x64-Portable.exe` | 免安装。首次启动会解压内置组件，后续启动复用缓存。 |
 | Windows | `HiveCast-v3.0.0+5-Windows-x64.zip` | 完整解压，在解压目录运行 `hivecast.exe`。 |
 | Linux 桌面 | `HiveCast-v3.0.0+5-Linux-x64.run` | 在文件所在目录执行下面两行命令。首次运行会校验并解压应用。 |
 
@@ -88,15 +89,21 @@ flutter test
 
 Android 发布包最低支持 Android 7.0（API 24），目标 SDK 为 36。Gradle 只生成未签名的发布 APK。在 Windows 上配置 Android SDK 和 JDK 17 以上版本，运行 `.\scripts\package_android.ps1`，在本机弹窗输入密钥库密码。脚本默认使用用户目录中的 `hivecast-release.jks`，核对原发布证书指纹并验签后才复制 APK 到 `dist/`。
 
-要同时签署 Linux 包，先将相同版本的 `.run` 放入 `dist/`，再运行 `.\scripts\package_android.ps1 -SignLinux`。Windows 包不签名。Linux 使用独立签名，运行前请从可信渠道核对证书的 SHA-256 指纹，再执行以下命令，确认输出为 `Verified OK`。
+Windows 打包还需 Inno Setup 7（含简体中文语言文件）。若未安装在默认目录，将环境变量 `ISCC` 指向 `ISCC.exe`。运行 `.\scripts\package.ps1` 生成 Setup、Portable 和 ZIP。
+
+将同版本 Linux `.run` 放入 `dist/`，运行 `.\scripts\package_android.ps1 -SignLinux` 生成签名 APK、Linux 独立签名和公开证书。最后在 PowerShell 7 中运行 `.\scripts\sign_release.ps1`。脚本下载并校验 Jsign，给 Setup 和 Portable 嵌入 Authenticode 签名和 DigiCert 时间戳，再生成并签署包含所有平台文件的 SHA-256 清单。替换任何发布包后都应重新执行最后一步。
+
+Windows 两个 EXE 的签名者为 `Lazy Xi`。证书为自签名，Windows 默认可能提示不受信任。ZIP 通过签名清单校验。Linux 运行只需 RUN，验签时另取同名的 `.pem` 和 `.sig`。公开证书也可用于验证清单。请通过独立可信渠道核对证书的 SHA-256 指纹，确认两次验签均输出 `Verified OK` 后再核对下载文件。
 
 ```bash
 file=HiveCast-v3.0.0+5-Linux-x64.run
 openssl x509 -in "$file.pem" -noout -fingerprint -sha256
 openssl dgst -sha256 -verify <(openssl x509 -in "$file.pem" -pubkey -noout) -signature "$file.sig" "$file"
+openssl dgst -sha256 -verify <(openssl x509 -in "$file.pem" -pubkey -noout) -signature SHA256SUMS.txt.sig SHA256SUMS.txt
+sha256sum --ignore-missing -c SHA256SUMS.txt
 ```
 
-推送后发布 GitHub Release 时，标签应指向本次构建的提交。将 Windows 单文件、Windows ZIP 和已验证的 Linux 单文件作为附件，并在发布说明中列出实测发行版。
+发布 GitHub Release 时，标签应指向本次构建的提交。上传清单所列的七个文件和 `SHA256SUMS.txt`、`SHA256SUMS.txt.sig`，并在发布说明中列出实测发行版。密钥库和密码仅保存在本机。
 
 单文件版首次启动使用用户缓存。Windows 位于 `%LOCALAPPDATA%\HiveCast\portable`，Linux 默认为 `~/.cache/icu.lazyxi.hivecast`。Linux 的缓存和设置目录分别遵循 `XDG_CACHE_HOME` 和 `XDG_CONFIG_HOME`。退出所有 HiveCast 进程后可以清理缓存，下次启动会重新解压。
 

@@ -29,7 +29,10 @@ try {
     $signed = "build/HiveCast-v$version-Android.apk"
     $inputs = @($KeyStore, $apk, $signed)
     if ($SignLinux) { $inputs += "dist/HiveCast-v$version-Linux-x64.run" }
-    & $java -cp $tools.FullName scripts/SignRelease.java @inputs
+    $classes = Join-Path $root 'build/android-signing'
+    & "$env:JAVA_HOME/bin/javac.exe" -cp $tools.FullName -d $classes scripts/ReleaseKey.java scripts/SignRelease.java
+    if ($LASTEXITCODE -ne 0) { throw 'Signing tool compilation failed' }
+    & $java -cp "$classes;$($tools.FullName)" SignRelease @inputs
     if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
     $result = & $java -jar $tools.FullName verify --verbose --print-certs $signed
     if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
