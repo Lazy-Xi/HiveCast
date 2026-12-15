@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart:typed_data';
+
 import 'protocol.dart';
 
 class _Guest {
@@ -18,6 +20,8 @@ class _Guest {
 
 /// Owns membership and relays signaling only. No media passes through this server.
 class SignalingServer {
+  SignalingServer({this.loadAsset});
+  final Future<ByteData> Function(String)? loadAsset;
   final instanceId = newId();
   HttpServer? _server;
   final Set<_Guest> _guests = {};
@@ -40,6 +44,18 @@ class SignalingServer {
     _hostToken = newId();
     _server!.listen((request) async {
       try {
+        final origin = request.headers.value('origin');
+        if (origin != null && origin != request.requestedUri.origin) {
+          request.response.statusCode = HttpStatus.forbidden;
+          await request.response.close();
+          return;
+        }
+        if (!_closing &&
+            request.uri.path != '/signal' &&
+            (request.method == 'GET' || request.method == 'HEAD')) {
+          await _servePage(request);
+          return;
+        }
         if (_closing ||
             request.uri.path != '/signal' ||
             !WebSocketTransformer.isUpgradeRequest(request)) {
@@ -70,6 +86,43 @@ class SignalingServer {
         // Malformed HTTP upgrades must not stop the listening server.
       }
     });
+  }
+
+  Future<void> _servePage(HttpRequest request) async {
+    final response = request.response;
+    final path = request.uri.path == '/'
+        ? 'index.html'
+        : request.uri.path.substring(1);
+    final key = base64Url.encode(utf8.encode(path));
+    final mime = switch (path.split('.').last) {
+      'html' => 'text/html; charset=utf-8',
+      'js' => 'text/javascript; charset=utf-8',
+      'wasm' => 'application/wasm',
+      'json' => 'application/json',
+      'png' => 'image/png',
+      'ttf' => 'font/ttf',
+      'otf' => 'font/otf',
+      _ => 'application/octet-stream',
+    };
+    try {
+      if (loadAsset == null || key.length > 240) throw const FormatException();
+      final data = await loadAsset!('assets/web/$key.gz');
+      response.headers
+        ..set('Content-Type', mime)
+        ..set('Content-Encoding', 'gzip')
+        ..set('Cache-Control', 'no-cache')
+        ..set('X-Content-Type-Options', 'nosniff')
+        ..set('X-Frame-Options', 'DENY');
+      response.contentLength = data.lengthInBytes;
+      if (request.method != 'HEAD') {
+        response.add(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        );
+      }
+    } catch (_) {
+      response.statusCode = HttpStatus.notFound;
+    }
+    await response.close();
   }
 
   void _send(_Guest guest, Map<String, dynamic> data) {
@@ -135,7 +188,8 @@ class SignalingServer {
         guest.member = Member(
           id: newId(),
           name: name.trim(),
-          platform: const ['windows', 'linux', 'android'].contains(platform)
+          platform:
+              const ['windows', 'linux', 'android', 'web'].contains(platform)
               ? platform as String
               : '',
         );
@@ -156,7 +210,12 @@ class SignalingServer {
       }
       final member = guest.member!;
       switch (data['type']) {
+        case 'ping':
+          _send(guest, {'type': 'pong'});
         case 'backup-ready':
+          if (member.platform == 'web') {
+            throw const FormatException('浏览器不能接替主机');
+          }
           final port = data['port'];
           final instance = data['instance'];
           if (port is! int ||
@@ -213,6 +272,8 @@ class SignalingServer {
     } catch (e) {
       _send(guest, {
         'type': 'error',
+        if (_hostId == null && e is FormatException && e.message == '主机尚未就绪')
+          'code': 'host-pending',
         'message': e is FormatException ? e.message : '消息处理失败',
       });
       unawaited(guest.socket.close(1008, '协议错误'));

@@ -8,6 +8,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Analysis failed.' }
     flutter test
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+    dart tool/build_web.dart
+    if ($LASTEXITCODE -ne 0) { throw "Web build failed." }
     flutter build windows --release
     if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
     $releaseDirectory = Join-Path $projectRoot 'build\windows\x64\runner\Release'

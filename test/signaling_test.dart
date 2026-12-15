@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
 
@@ -50,7 +52,17 @@ void main() {
   }
 
   setUp(() async {
-    server = SignalingServer();
+    server = SignalingServer(
+      loadAsset: (key) async {
+        if (key !=
+            'assets/web/${base64Url.encode(utf8.encode('index.html'))}.gz') {
+          throw const FormatException();
+        }
+        return ByteData.sublistView(
+          Uint8List.fromList(gzip.encode(utf8.encode('HiveCast'))),
+        );
+      },
+    );
     clients = [];
     await server.start('127.0.0.1', 0, name: '设计讨论');
   });
@@ -59,6 +71,51 @@ void main() {
       await c.socket.close();
     }
     await server.close();
+  });
+
+  test(
+    'web entry works without a publisher and rejects other origins',
+    () async {
+      await join('host', host: true);
+      final http = HttpClient();
+      addTearDown(() => http.close(force: true));
+      final base = Uri.parse('http://127.0.0.1:${server.port}');
+      final page = await (await http.getUrl(base.resolve('/?instance=x')))
+          .close();
+      expect(page.statusCode, 200);
+      expect(page.headers.contentType?.mimeType, 'text/html');
+      expect(await utf8.decoder.bind(page).join(), 'HiveCast');
+      final missing = await (await http.getUrl(base.resolve('/pubspec.yaml')))
+          .close();
+      expect(missing.statusCode, 404);
+      final request = await http.getUrl(base.resolve('/signal'));
+      request.headers.set('origin', 'http://other.invalid');
+      expect((await request.close()).statusCode, 403);
+    },
+  );
+
+  test('unexpected disconnect redirects to the elected instance', () async {
+    final host = await join('host', host: true);
+    final backup = await join('backup');
+    final instance = newId();
+    backup.send({'type': 'backup-ready', 'port': 49671, 'instance': instance});
+    await host.waitFor((m) => m['backup'] != null);
+    final redirected = Completer<(String, String)>();
+    final page = SessionController(
+      redirect: (address, id) => redirected.complete((address, id)),
+    );
+    addTearDown(page.leave);
+    await page.connect(
+      ip: '127.0.0.1',
+      port: server.port,
+      name: 'page',
+      create: false,
+    );
+    await host.socket.close();
+    expect(await redirected.future.timeout(const Duration(seconds: 8)), (
+      '127.0.0.1:49671',
+      instance,
+    ));
   });
 
   test('IPv4 validation and protocol shape', () {

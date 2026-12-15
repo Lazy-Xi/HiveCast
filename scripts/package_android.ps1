@@ -8,6 +8,8 @@ $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
     if (-not $SkipBuild) {
+        dart tool/build_web.dart
+        if ($LASTEXITCODE -ne 0) { throw "Web build failed." }
         flutter build apk --release
         if ($LASTEXITCODE -ne 0) { throw "Android build failed ($LASTEXITCODE)" }
     }

@@ -1,4 +1,6 @@
-import 'desktop_frame.dart';
+import 'desktop_frame.dart' if (dart.library.js_interop) 'web_frame.dart';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'dart:io';
 
@@ -65,7 +67,7 @@ class _RoomState extends State<Room> {
 
   Future<void> _share() async {
     if (_picking || s.mediaBusy) return;
-    if (Platform.isAndroid) {
+    if (kIsWeb || Platform.isAndroid) {
       await s.startSharing(null, _quality);
       return;
     }
@@ -138,7 +140,7 @@ class _RoomState extends State<Room> {
                     streams.firstOrNull
               : null);
       return PopScope(
-        canPop: !Platform.isAndroid,
+        canPop: kIsWeb || !Platform.isAndroid,
         onPopInvokedWithResult: (popped, _) {
           if (popped) return;
           if (focus != null) {
@@ -163,7 +165,8 @@ class _RoomState extends State<Room> {
               builder: (context) {
                 final width = constraints.maxWidth;
                 final wide =
-                    !landscape && width >= (Platform.isAndroid ? 1000 : 740);
+                    !landscape &&
+                    width >= (!kIsWeb && Platform.isAndroid ? 1000 : 740);
                 if (focus != null) {
                   if (width >= 740 &&
                       !landscape &&
@@ -320,8 +323,11 @@ class _RoomState extends State<Room> {
             final outgoing = s.media?.errors[(s.selfId, member.id)];
             final incoming = s.media?.errors[(member.id, s.selfId)];
             final status = _videoStatus(member);
-            final platform = me ? Platform.operatingSystem : member.platform;
+            final platform = me
+                ? (kIsWeb ? 'web' : Platform.operatingSystem)
+                : member.platform;
             final (device, deviceIcon) = switch (platform) {
+              'web' => ('浏览器', Icons.language),
               'android' => ('Android', Icons.smartphone_rounded),
               'windows' => ('Windows', Icons.laptop_windows_rounded),
               'linux' => ('Linux', Icons.desktop_windows_outlined),
@@ -562,7 +568,7 @@ class _RoomState extends State<Room> {
                       children: [
                         AspectRatio(
                           aspectRatio: 16 / 9,
-                          child: ready
+                          child: ready || kIsWeb
                               ? _picture(member)
                               : Center(
                                   child: Tooltip(

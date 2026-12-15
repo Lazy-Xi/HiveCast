@@ -85,7 +85,7 @@ class MediaHub {
     RTCVideoRenderer? renderer;
     String? stoppedStream;
     try {
-      if (Platform.isAndroid) {
+      if (!kIsWeb && Platform.isAndroid) {
         if (!await Helper.requestCapturePermission() || _closed) return;
         await androidPlatform.invokeMethod<void>('startProjectionService');
         _projectionService = true;
@@ -102,11 +102,16 @@ class MediaHub {
         'audio': false,
         'video': {
           if (source != null) 'deviceId': {'exact': source.id},
-          'mandatory': {
-            'width': quality.width,
-            'height': quality.height,
-            'frameRate': quality.fps.toDouble(),
-          },
+          if (kIsWeb) ...{
+            'width': {'ideal': quality.width},
+            'height': {'ideal': quality.height},
+            'frameRate': {'ideal': quality.fps},
+          } else
+            'mandatory': {
+              'width': quality.width,
+              'height': quality.height,
+              'frameRate': quality.fps.toDouble(),
+            },
         },
       });
       if (stream.getVideoTracks().isEmpty || _closed) {
@@ -125,10 +130,12 @@ class MediaHub {
         if (!firstFrame.isCompleted) firstFrame.complete();
       };
       renderer.srcObject = stream;
-      await firstFrame.future.timeout(
-        const Duration(seconds: 8),
-        onTimeout: () => throw StateError('未收到屏幕画面，请确认桌面未锁定后重试'),
-      );
+      if (!kIsWeb) {
+        await firstFrame.future.timeout(
+          const Duration(seconds: 8),
+          onTimeout: () => throw StateError('未收到屏幕画面，请确认桌面未锁定后重试'),
+        );
+      }
       renderer.onFirstFrameRendered = null;
       if (_closed) throw StateError('房间已断开');
       if (stoppedStream == stream.id) throw StateError('系统已停止录屏');
@@ -212,7 +219,7 @@ class MediaHub {
             final sender = await link.peer.addTrack(track, localStream!);
             // Desktop merges the preference into native parameters. Avoid
             // round-tripping immutable encoding fields through Dart.
-            final params = Platform.isAndroid
+            final params = !kIsWeb && Platform.isAndroid
                 ? sender.parameters
                 : RTCRtpParameters();
             params.degradationPreference =
@@ -223,7 +230,7 @@ class MediaHub {
                 '${localRenderer?.videoWidth}x${localRenderer?.videoHeight}',
               );
             }
-            if (Platform.isAndroid) {
+            if (!kIsWeb && Platform.isAndroid) {
               // Android captures at device resolution. Limit the outgoing video
               // while keeping the screen aspect ratio in both orientations.
               final width = localRenderer!.videoWidth;
@@ -291,13 +298,22 @@ class MediaHub {
       final renderer = RTCVideoRenderer();
       await renderer.initialize();
       link.renderer = renderer;
-      renderer.onFirstFrameRendered = () {
-        if (_closed || _links[key] != link) return;
+      void received() {
+        if (_closed || _links[key] != link || link.receivedFrame) return;
         link.receivedFrame = true;
         link.watchdog?.cancel();
         errors.remove(route);
         changed();
-      };
+      }
+
+      if (kIsWeb) {
+        // Web renderers publish decoded dimensions when the video element is ready.
+        renderer.addListener(() {
+          if (renderer.videoWidth > 0 && renderer.videoHeight > 0) received();
+        });
+      } else {
+        renderer.onFirstFrameRendered = received;
+      }
       link.watchdog = Timer(const Duration(seconds: 20), () {
         if (_closed || _links[key] != link || link.receivedFrame) return;
         errors[route] = '未收到画面，请检查双方防火墙与网络，或重新加入';

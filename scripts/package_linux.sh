@@ -9,6 +9,7 @@ case "$(uname -m)" in
 esac
 version=$(awk '/^version:/ { sub(/\r$/, "", $2); print $2; exit }' pubspec.yaml)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9_.-]+)?(\+[0-9]+)?$ ]] || { echo "Invalid pubspec version" >&2; exit 1; }
+dart tool/build_web.dart
 flutter build linux --release "$@"
 bundle="build/linux/$arch/release/bundle"
 test -x "$bundle/hivecast"

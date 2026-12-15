@@ -504,6 +504,107 @@ class StatusPill extends StatelessWidget {
   }
 }
 
+class NoticeBubble extends StatefulWidget {
+  const NoticeBubble({
+    super.key,
+    required this.message,
+    required this.error,
+    required this.onDismiss,
+  });
+  final String message;
+  final bool error;
+  final VoidCallback onDismiss;
+
+  @override
+  State<NoticeBubble> createState() => _NoticeBubbleState();
+}
+
+class _NoticeBubbleState extends State<NoticeBubble> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(
+      Duration(seconds: widget.error ? 6 : 2),
+      () => widget.onDismiss(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Semantics(
+            liveRegion: true,
+            child: Material(
+              elevation: 3,
+              color: colors.surfaceContainerHigh,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: colors.outlineVariant),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      widget.error
+                          ? Icons.error_outline
+                          : Icons.check_circle_outline,
+                      size: 18,
+                      color: widget.error ? colors.error : context.sharingColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Tooltip(
+                        message: widget.message,
+                        child: Text(
+                          widget.message,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ),
+                    if (widget.error)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        tooltip: '关闭提示',
+                        onPressed: widget.onDismiss,
+                        icon: const Icon(Icons.close, size: 16),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ErrorStrip extends StatelessWidget {
   const ErrorStrip({super.key, required this.message, required this.onDismiss});
   final String message;

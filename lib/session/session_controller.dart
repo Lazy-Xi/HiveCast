@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:web_socket_channel/io.dart';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/protocol.dart';
@@ -10,13 +14,19 @@ import '../core/signaling_server.dart';
 import 'media_hub.dart';
 
 class SessionController extends ChangeNotifier {
-  WebSocket? _socket;
+  SessionController({this.redirect, this.canCapture});
+  final void Function(String address, String instance)? redirect;
+  final bool Function()? canCapture;
+  WebSocketChannel? _socket;
+  Timer? _heartbeat;
+  DateTime _lastMessage = DateTime.now();
   StreamSubscription<dynamic>? _subscription;
   SignalingServer? _server;
   SignalingServer? _standby;
   Map<String, dynamic>? _backup;
   String _name = '';
   String? _instance;
+  bool waitingForHost = false;
   bool recovering = false;
   MediaHub? media;
   List<Member> members = [];
@@ -54,16 +64,18 @@ class SessionController extends ChangeNotifier {
     required String name,
     required bool create,
     String? roomName,
+    String? instance,
   }) async {
     if (busy || connected) return;
     busy = true;
     error = null;
     _changed();
+    waitingForHost = false;
     final epoch = ++_epoch;
 
     try {
-      if (create) {
-        _server = SignalingServer();
+      if (create && !kIsWeb) {
+        _server = SignalingServer(loadAsset: rootBundle.load);
         await _server!.start(ip, port, name: roomName ?? '$name的房间');
       }
       _name = name;
@@ -71,6 +83,7 @@ class SessionController extends ChangeNotifier {
         '$ip:${_server?.port ?? port}',
         epoch,
         token: _server?.hostToken,
+        instance: instance,
       );
     } catch (e) {
       await leave(reason: _connectionError(e));
@@ -87,24 +100,23 @@ class SessionController extends ChangeNotifier {
     String? instance,
   }) async {
     final welcome = Completer<void>();
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
-    late WebSocket socket;
-    try {
-      socket = await WebSocket.connect(
-        'ws://$target/signal',
-        customClient: client,
-      ).timeout(const Duration(seconds: 5));
-    } finally {
-      client.close(force: true);
-    }
+    final scheme = kIsWeb && Uri.base.scheme == 'https' ? 'wss' : 'ws';
+    final url = Uri.parse('$scheme://$target/signal');
+    final socket = kIsWeb
+        ? WebSocketChannel.connect(url)
+        : IOWebSocketChannel.connect(
+            url,
+            pingInterval: const Duration(seconds: 10),
+            connectTimeout: const Duration(seconds: 3),
+          );
     if (epoch != _epoch) {
-      await socket.close();
+      await socket.sink.close();
       throw StateError('房间已离开');
     }
     _socket = socket;
-    _socket!.pingInterval = const Duration(seconds: 10);
-    _subscription = _socket!.listen(
+    _subscription = socket.stream.listen(
       (raw) {
+        _lastMessage = DateTime.now();
         if (epoch != _epoch || _socket != socket) return;
         try {
           final data = decodeMessage(raw);
@@ -131,7 +143,7 @@ class SessionController extends ChangeNotifier {
                   'generation': media!.generation,
                 });
               }
-              if (token == null && data['localIp'] is String) {
+              if (!kIsWeb && token == null && data['localIp'] is String) {
                 unawaited(_prepareStandby(data['localIp'] as String, epoch));
               }
               if (!welcome.isCompleted) welcome.complete();
@@ -150,6 +162,7 @@ class SessionController extends ChangeNotifier {
                 if (epoch == _epoch) await media?.signal(data, members);
               });
             case 'error':
+              waitingForHost = data['code'] == 'host-pending';
               error = data['message'] as String? ?? '房间通信失败';
               if (!welcome.isCompleted) {
                 welcome.completeError(StateError(error!));
@@ -179,17 +192,32 @@ class SessionController extends ChangeNotifier {
     );
     _send({
       'type': 'hello',
-      'platform': Platform.operatingSystem,
+      'platform': kIsWeb ? 'web' : Platform.operatingSystem,
       'version': protocolVersion,
       'name': _name,
       'hostToken': ?token,
       'instance': ?instance,
     });
+    unawaited(
+      socket.ready.catchError((Object e) {
+        if (!welcome.isCompleted) welcome.completeError(e);
+      }),
+    );
     await welcome.future.timeout(const Duration(seconds: 8));
+    if (kIsWeb && epoch == _epoch) {
+      _heartbeat?.cancel();
+      _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (DateTime.now().difference(_lastMessage).inSeconds > 20) {
+          unawaited(_recover(epoch));
+        } else {
+          _send({'type': 'ping'});
+        }
+      });
+    }
   }
 
   Future<void> _prepareStandby(String ip, int epoch) async {
-    final standby = _standby ?? SignalingServer();
+    final standby = _standby ?? SignalingServer(loadAsset: rootBundle.load);
     try {
       if (_standby == null) await standby.start(ip, 0, name: roomName);
       if (epoch != _epoch) {
@@ -214,6 +242,7 @@ class SessionController extends ChangeNotifier {
       await leave(reason: '与主机断开连接，没有可用的备用主机');
       return;
     }
+    _heartbeat?.cancel();
     recovering = true;
     final recoveryEpoch = ++_epoch;
     final promote = backup['id'] == selfId;
@@ -223,6 +252,9 @@ class SessionController extends ChangeNotifier {
     try {
       await _work;
       if (recoveryEpoch != _epoch) return;
+      await _subscription?.cancel();
+      unawaited(_socket?.sink.close());
+      _socket = null;
       await media?.resetConnections();
       for (
         var attempt = 0;
@@ -230,6 +262,10 @@ class SessionController extends ChangeNotifier {
         attempt++
       ) {
         final retryOriginal = attempt == 0;
+        if (!retryOriginal && redirect != null) {
+          redirect!(backup['address'] as String, backup['instance'] as String);
+          return;
+        }
         if (!retryOriginal && promote && _server == null) {
           _server = _standby;
           _standby = null;
@@ -250,7 +286,7 @@ class SessionController extends ChangeNotifier {
           final socket = _socket;
           _socket = null;
           await _subscription?.cancel();
-          await socket?.close();
+          unawaited(socket?.sink.close());
           await Future<void>.delayed(const Duration(milliseconds: 500));
         }
       }
@@ -279,7 +315,7 @@ class SessionController extends ChangeNotifier {
   }
 
   void _send(Map<String, dynamic> data) {
-    if (_socket?.readyState == WebSocket.open) _socket!.add(jsonEncode(data));
+    _socket?.sink.add(jsonEncode(data));
   }
 
   Future<void> startSharing(
@@ -296,6 +332,10 @@ class SessionController extends ChangeNotifier {
     _enqueue(() async {
       try {
         if (epoch != _epoch) return;
+        if (canCapture?.call() == false) {
+          error = '当前浏览器或地址不支持屏幕采集，请使用支持共享的安全连接或原生客户端。';
+          return;
+        }
         await hub.start(source, quality);
         if (!hub.sharing) return;
         if (epoch != _epoch) {
@@ -343,6 +383,7 @@ class SessionController extends ChangeNotifier {
   Future<void> _leave(String? reason) async {
     ++_epoch;
     recovering = false;
+    _heartbeat?.cancel();
     _backup = null;
     busy = true;
     final hub = media;
@@ -363,7 +404,7 @@ class SessionController extends ChangeNotifier {
     await server?.close(ended: reason == null);
     await standby?.close();
     await subscription?.cancel();
-    await socket?.close();
+    unawaited(socket?.sink.close());
     await _work;
     await hub?.close();
     mediaBusy = false;
