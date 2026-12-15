@@ -148,7 +148,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
             "Cannot locate application cache.");
     fs::path cache = fs::path(local) / L"HiveCast" / L"portable";
     CoTaskMemFree(local);
-    const auto target = cache / identity;
+    // Leave room for long Flutter asset names under the Windows path limit.
+    const auto target = cache / identity.substr(0, 32);
     Handle mutex{CreateMutexW(nullptr, FALSE, (L"Local\\HiveCastPortable-" + identity).c_str())};
     require(mutex.value != nullptr, "Cannot lock application cache.");
     const auto wait = WaitForSingleObject(mutex.value, 120000);
@@ -156,9 +157,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
     if (!fs::exists(target / L".complete") || !fs::exists(target / L"hivecast.exe")) {
       fs::create_directories(cache);
       // A staging directory is never published until every file has been written.
-      const auto staging = cache / (identity + L".staging-" + std::to_wstring(GetCurrentProcessId()));
+      const auto staging = cache / (L".tmp-" + std::to_wstring(GetCurrentProcessId()) +
+                                    L"-" + std::to_wstring(GetTickCount64()));
+      require(fs::create_directory(staging), "Cannot create extraction directory.");
       try {
-        fs::create_directory(staging);
         extract(data, size, staging);
         require(fs::exists(staging / L"hivecast.exe"), "Payload has no application executable.");
         std::ofstream marker(staging / L".complete");
