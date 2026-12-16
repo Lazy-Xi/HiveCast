@@ -14,6 +14,7 @@ if ((Get-FileHash $jar).Hash -ne '61045bff112a523422fc0a8aa90b45c3606666608ad07b
 }
 $names = foreach ($suffix in 'Android.apk','Linux-x64.run','Linux-x64.run.pem','Linux-x64.run.sig',
                              'Linux-x64.deb','Linux-x64.deb.sig','Linux-x64.rpm','Linux-x64.rpm.sig',
+                             'Linux-x64.tar.gz','Linux-x64.tar.gz.sig',
                              'Windows-x64-Portable.exe','Windows-x64-Setup.exe','Windows-x64.zip') {
     $name = "HiveCast-v$version-$suffix"
     Copy-Item -LiteralPath "$dist/$name" -Destination $work -Force

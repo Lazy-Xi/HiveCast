@@ -52,6 +52,7 @@ LAUNCHER
 cat "$stage/payload" >> "$output"
 chmod 755 "$output"
 if ! $portable; then
+  bash scripts/linux_archive.sh "$bundle" "${output%.run}.tar.gz"
   bash scripts/linux_installers.sh "$bundle" "${output%.run}" "$version" "$arch"
 fi
 for file in "$stage"/HiveCast-*; do

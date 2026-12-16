@@ -27,6 +27,7 @@ HiveCast 让同一局域网里的多台电脑和 Android 设备同时共享屏�
 | Windows | `HiveCast-v3.1.0+6-Windows-x64.zip` | 完整解压，在解压目录运行 `hivecast.exe`。 |
 | Debian / Ubuntu | `HiveCast-v3.1.0+6-Linux-x64.deb` | `sudo apt install ./HiveCast-v3.1.0+6-Linux-x64.deb` |
 | Fedora | `HiveCast-v3.1.0+6-Linux-x64.rpm` | `sudo dnf install ./HiveCast-v3.1.0+6-Linux-x64.rpm` |
+| Linux 解压版 | `HiveCast-v3.1.0+6-Linux-x64.tar.gz` | 执行 `tar -xzf HiveCast-v3.1.0+6-Linux-x64.tar.gz`，再运行 `./HiveCast-v3.1.0+6-Linux-x64/hivecast`。请保留同目录的 `data` 和 `lib`。 |
 | Linux 便携版 | `HiveCast-v3.1.0+6-Linux-x64.run` | 在文件所在目录执行下面两行命令。首次运行会校验并解压应用。 |
 
 ```sh
@@ -97,11 +98,11 @@ Android 发布包最低支持 Android 7.0（API 24），目标 SDK 为 36。Grad
 
 Windows 打包还需 Inno Setup 7（含简体中文语言文件）。若未安装在默认目录，将环境变量 `ISCC` 指向 `ISCC.exe`。运行 `.\scripts\package.ps1` 生成 Setup、Portable 和 ZIP。
 
-Linux 默认从同一份 Release 构建生成 RUN、DEB 和 RPM。打包需要 `dpkg-deb`、`rpmbuild` 和 `desktop-file-validate`，在 Ubuntu 上可执行 `sudo apt install dpkg rpm desktop-file-utils`。只需要便携版时执行 `bash scripts/package_linux.sh --portable-only`。
+Linux 默认从同一份 Release 构建生成 RUN、TAR.GZ、DEB 和 RPM。打包需要 `dpkg-deb`、`rpmbuild` 和 `desktop-file-validate`，在 Ubuntu 上可执行 `sudo apt install dpkg rpm desktop-file-utils`。只需要便携版时执行 `bash scripts/package_linux.sh --portable-only`。
 
-将同版本 Linux x64 的 `.run`、`.deb`、`.rpm` 放入 `dist/`，运行 `.\scripts\package_android.ps1 -SignLinux` 生成签名 APK、Linux 独立签名和公开证书。最后在 PowerShell 7 中运行 `.\scripts\sign_release.ps1`。脚本下载并校验 Jsign，给 Setup 和 Portable 嵌入 Authenticode 签名和 DigiCert 时间戳，再生成并签署包含所有平台文件的 SHA-256 清单。替换任何发布包后都应重新执行最后一步。
+将同版本 Linux x64 的 `.run`、`.tar.gz`、`.deb`、`.rpm` 放入 `dist/`，运行 `.\scripts\package_android.ps1 -SignLinux` 生成签名 APK、Linux 独立签名和公开证书。最后在 PowerShell 7 中运行 `.\scripts\sign_release.ps1`。脚本下载并校验 Jsign，给 Setup 和 Portable 嵌入 Authenticode 签名和 DigiCert 时间戳，再生成并签署包含所有平台文件的 SHA-256 清单。替换任何发布包后都应重新执行最后一步。
 
-Windows 两个 EXE 的签名者为 `Lazy Xi`。证书为自签名，Windows 默认可能提示不受信任。ZIP 通过签名清单校验。Linux 验签时下载所选文件对应的 `.sig` 和三种格式共用的 `.run.pem`。将下方 `file` 的扩展名改为所选格式。公开证书也可用于验证清单。请通过独立可信渠道核对证书的 SHA-256 指纹，确认两次验签均输出 `Verified OK` 后再核对下载文件。
+Windows 两个 EXE 的签名者为 `Lazy Xi`。证书为自签名，Windows 默认可能提示不受信任。ZIP 通过签名清单校验。Linux 验签时下载所选文件对应的 `.sig` 和四种格式共用的 `.run.pem`。将下方 `file` 的扩展名改为所选格式。公开证书也可用于验证清单。请通过独立可信渠道核对证书的 SHA-256 指纹，确认两次验签均输出 `Verified OK` 后再核对下载文件。
 
 ```bash
 cert=HiveCast-v3.1.0+6-Linux-x64.run.pem

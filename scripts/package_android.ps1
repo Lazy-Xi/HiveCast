@@ -29,7 +29,7 @@ try {
     $signed = "build/HiveCast-v$version-Android.apk"
     $inputs = @($KeyStore, $apk, $signed)
     if ($SignLinux) {
-        foreach ($ext in 'run','deb','rpm') {
+        foreach ($ext in 'run','deb','rpm','tar.gz') {
             $inputs += "dist/HiveCast-v$version-Linux-x64.$ext"
         }
     }
