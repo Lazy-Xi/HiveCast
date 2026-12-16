@@ -6,8 +6,10 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <map>
 
 #include "win32_window.h"
+#include "window_frame_hold.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -30,6 +32,7 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+  std::map<std::string, std::unique_ptr<WindowFrameHold>> frame_holds_;
   bool bootstrap_client_fills_window_ = false;
 };
 

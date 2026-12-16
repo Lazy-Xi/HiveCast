@@ -3,11 +3,32 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/android_platform.dart';
 import '../core/protocol.dart';
 import 'screen_video.dart';
+
+// dart_webrtc wraps DOMExceptions in a string. Only classify picker errors,
+// never failures while rendering or publishing an acquired stream.
+bool isDisplayPickerCancellation(Object error) {
+  final message = error.toString().replaceFirst(
+    RegExp(r'^Unable to getDisplayMedia:\s*'),
+    '',
+  );
+  if (RegExp(r'^(NotAllowedError|PermissionDeniedError)(:|$)')
+      .hasMatch(message)) {
+    return !RegExp(
+      r'policy|denied by system|system permission|operating system',
+      caseSensitive: false,
+    ).hasMatch(message);
+  }
+  return RegExp(
+    r'^AbortError:.*\b(cancelled|canceled|dismissed)\b',
+    caseSensitive: false,
+  ).hasMatch(message);
+}
 
 enum ShareQuality {
   smooth('流畅', '720p · 15 fps', 1280, 720, 15, 2000),
@@ -74,6 +95,28 @@ class MediaHub {
   bool hasFrame(String id) =>
       id == selfId ? sharing : _links['$id:$selfId']?.receivedFrame == true;
 
+  static const _window = MethodChannel('hivecast/window');
+  String? _heldTrack;
+  Timer? _windowWatch;
+
+  // A destroyed window can stop producing frames without ending the track.
+  void _watchWindow(String id) {
+    _windowWatch = Timer.periodic(const Duration(milliseconds: 300), (
+      timer,
+    ) async {
+      final alive = await _window.invokeMethod<bool>('isSharedWindowAlive', id);
+      if (timer.isActive && alive == false && sharing) onCaptureEnded();
+    });
+  }
+
+  Future<void> _releaseFrame() async {
+    _windowWatch?.cancel();
+    _windowWatch = null;
+    final id = _heldTrack;
+    _heldTrack = null;
+    if (id != null) await _window.invokeMethod<bool>('windowFrameHold', [id]);
+  }
+
   bool _projectionService = false;
   ShareQuality _quality = ShareQuality.balanced;
 
@@ -98,24 +141,41 @@ class MediaHub {
           }
         });
       }
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        'audio': false,
-        'video': {
-          if (source != null) 'deviceId': {'exact': source.id},
-          if (kIsWeb) ...{
-            'width': {'ideal': quality.width},
-            'height': {'ideal': quality.height},
-            'frameRate': {'ideal': quality.fps},
-          } else
-            'mandatory': {
-              'width': quality.width,
-              'height': quality.height,
-              'frameRate': quality.fps.toDouble(),
-            },
-        },
-      });
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          'audio': false,
+          'video': {
+            if (source != null) 'deviceId': {'exact': source.id},
+            if (kIsWeb) ...{
+              'width': {'ideal': quality.width},
+              'height': {'ideal': quality.height},
+              'frameRate': {'ideal': quality.fps},
+            } else
+              'mandatory': {
+                'width': quality.width,
+                'height': quality.height,
+                'frameRate': quality.fps.toDouble(),
+              },
+          },
+        });
+      } catch (error) {
+        if (kIsWeb && isDisplayPickerCancellation(error)) return;
+        rethrow;
+      }
       if (stream.getVideoTracks().isEmpty || _closed) {
         throw StateError('屏幕捕获未启动');
+      }
+      if (!kIsWeb && Platform.isWindows && source?.type == SourceType.Window) {
+        final id = stream.getVideoTracks().first.id;
+        if (id == null ||
+            await _window.invokeMethod<bool>('windowFrameHold', [
+                  id,
+                  source!.id,
+                ]) !=
+                true) {
+          throw StateError('请先还原窗口，再开始共享');
+        }
+        _heldTrack = id;
       }
       renderer = RTCVideoRenderer();
       await renderer.initialize();
@@ -144,8 +204,10 @@ class MediaHub {
       localRenderer = renderer;
       generation = newId();
       stream.getVideoTracks().first.onEnded = onCaptureEnded;
+      if (_heldTrack case final id?) _watchWindow(id);
       changed();
     } catch (_) {
+      await _releaseFrame();
       for (final track in stream?.getTracks() ?? <MediaStreamTrack>[]) {
         await track.stop();
       }
@@ -168,6 +230,7 @@ class MediaHub {
     localStream = null;
     generation = '';
     errors.removeWhere((route, _) => route.$1 == selfId);
+    await _releaseFrame();
     for (final track in stream?.getTracks() ?? <MediaStreamTrack>[]) {
       track.onEnded = null;
       await track.stop();

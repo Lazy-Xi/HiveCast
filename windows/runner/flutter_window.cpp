@@ -44,7 +44,24 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   window_channel_->SetMethodCallHandler(
       [this](const auto& call, auto result) {
-        if (call.method_name() == "getHandle") {
+        if (call.method_name() == "windowFrameHold") {
+          const auto& args = std::get<flutter::EncodableList>(*call.arguments());
+          const auto& track = std::get<std::string>(args.at(0));
+          frame_holds_.erase(track);
+          if (args.size() > 1) {
+            auto hold = WindowFrameHold::Attach(track, std::get<std::string>(args.at(1)));
+            if (!hold) {
+              result->Success(flutter::EncodableValue(false));
+              return;
+            }
+            frame_holds_[track] = std::move(hold);
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "isSharedWindowAlive") {
+          const auto it = frame_holds_.find(std::get<std::string>(*call.arguments()));
+          result->Success(flutter::EncodableValue(
+              it != frame_holds_.end() && it->second->IsAlive()));
+        } else if (call.method_name() == "getHandle") {
           result->Success(flutter::EncodableValue(
               reinterpret_cast<int64_t>(GetHandle())));
         } else if (call.method_name() == "getBootstrapClientFillsWindow") {
@@ -78,6 +95,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  frame_holds_.clear();
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

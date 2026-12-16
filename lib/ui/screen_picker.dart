@@ -1,6 +1,12 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/app_info.dart';
+import '../core/source_preview_stub.dart'
+    if (dart.library.io) '../core/source_preview.dart';
 import 'style.dart';
 
 class ScreenPicker extends StatefulWidget {
@@ -9,239 +15,379 @@ class ScreenPicker extends StatefulWidget {
   State<ScreenPicker> createState() => _ScreenPickerState();
 }
 
-class _ScreenPickerState extends State<ScreenPicker> {
+class _ScreenPickerState extends State<ScreenPicker>
+    with SingleTickerProviderStateMixin {
+  static const _types = [SourceType.Screen, SourceType.Window];
+  static const _channel = MethodChannel('FlutterWebRTC.Method');
+  late final TabController _tabs;
+  final _scroll = {for (final type in _types) type: ScrollController()};
+  final _choices = <SourceType, String>{};
+  final _images = <String, Uint8List?>{};
   List<DesktopCapturerSource>? _sources;
-  DesktopCapturerSource? _selected;
-  String? _error;
+  bool _failed = false;
+  int _revision = 0;
+
   @override
   void initState() {
     super.initState();
+    _tabs = TabController(
+      length: 2,
+      vsync: this,
+      animationDuration: const Duration(milliseconds: 220),
+    )..addListener(_tabChanged);
     _load();
   }
 
+  void _tabChanged() => setState(() {});
+
+  void _clearImages() {
+    for (final bytes in _images.values.nonNulls) {
+      MemoryImage(bytes).evict();
+    }
+    _images.clear();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    for (final controller in _scroll.values) {
+      controller.dispose();
+    }
+    _clearImages();
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final revision = ++_revision;
     setState(() {
-      _error = null;
+      _failed = false;
       _sources = null;
+      _clearImages();
     });
+    final size = ThumbnailSize(480, 270);
     try {
-      final sources = await desktopCapturer.getSources(
-        types: [SourceType.Screen],
-        thumbnailSize: ThumbnailSize(480, 270),
+      final all = await desktopCapturer.getSources(
+        types: _types,
+        thumbnailSize: size,
       );
-      if (!mounted) return;
+      final ownId = await ownSourceWindow();
+      final sources = all
+          .where(
+            (s) =>
+                s.type != SourceType.Window ||
+                ((ownId == null || int.tryParse(s.id) != ownId) &&
+                    s.name.trim().toLowerCase() !=
+                        applicationName.toLowerCase() &&
+                    isShareableWindow(s.id)),
+          )
+          .toList();
+      if (!mounted || revision != _revision) return;
       setState(() {
         _sources = sources;
-        _selected = sources.firstOrNull;
+        _choices.removeWhere(
+          (type, id) => !sources.any((s) => s.type == type && s.id == id),
+        );
+        final screens = sources.where((s) => s.type == SourceType.Screen);
+        if (revision == 1 && screens.length == 1) {
+          _choices[SourceType.Screen] = screens.single.id;
+        }
       });
-    } catch (e) {
-      if (mounted) setState(() => _error = '无法读取显示器：$e');
+      // Desktop enumeration currently returns metadata only. Request snapshots
+      // serially so dismissing the dialog stops the queue after the current item.
+      final queue = sources.toList();
+      while (mounted && revision == _revision && queue.isNotEmpty) {
+        final index = queue.indexWhere((s) => s.type == _types[_tabs.index]);
+        final source = queue.removeAt(index < 0 ? 0 : index);
+        Uint8List? bytes = source.thumbnail;
+        try {
+          if (bytes == null || bytes.isEmpty) {
+            bytes = await _channel.invokeMethod<Uint8List>(
+              'getDesktopSourceThumbnail',
+              {'sourceId': source.id, 'thumbnailSize': size.toMap()},
+            );
+          }
+        } catch (_) {
+          // A minimized or protected window may have no preview.
+        }
+        if (!mounted || revision != _revision) return;
+        if (bytes == null || bytes.isEmpty) {
+          try {
+            bytes = await nativePreview(
+              source.id,
+              source.type == SourceType.Window,
+            );
+          } catch (_) {
+            // The native window may disappear between enumeration and capture.
+          }
+        }
+        if (!mounted || revision != _revision) return;
+        setState(() => _images[source.id] = bytes);
+      }
+    } catch (_) {
+      if (mounted && revision == _revision) setState(() => _failed = true);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: context.colors.surface,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: 760,
-        maxHeight: MediaQuery.sizeOf(context).height * .85,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    '选择要共享的屏幕',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  tooltip: '取消共享',
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '整个显示器的内容都会对房间内的成员可见。',
-              style: TextStyle(
-                color: context.colors.onSurfaceVariant,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Flexible(
-              child: _error != null
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_error!),
-                          TextButton(
-                            style: dialogActionStyle,
-                            onPressed: _load,
-                            child: const Text('重试'),
-                          ),
-                        ],
-                      ),
-                    )
-                  : _sources == null
-                  ? const SizedBox(
-                      height: 160,
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  : _sources!.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Text('没有找到可共享的显示器，请在已登录的图形桌面中重试。'),
-                    )
-                  : SingleChildScrollView(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) => Wrap(
-                          spacing: 16,
-                          runSpacing: 16,
-                          children: [
-                            for (var i = 0; i < _sources!.length; i++)
-                              SizedBox(
-                                width: constraints.maxWidth < 500
-                                    ? constraints.maxWidth
-                                    : (constraints.maxWidth - 16) / 2,
-                                child: _source(_sources![i], i),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Icon(
-                  Icons.volume_off_outlined,
-                  size: 17,
-                  color: context.colors.onSurfaceVariant,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '只共享画面，不采集系统音频和麦克风。',
-                    style: TextStyle(
-                      color: context.colors.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  style: dialogActionStyle,
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: actionGap),
-                FilledButton.icon(
-                  style: dialogActionStyle,
-                  onPressed:
-                      _selected == null || _sources == null || _error != null
-                      ? null
-                      : () => Navigator.pop(context, _selected),
-                  icon: const Icon(Icons.screen_share_outlined, size: 18),
-                  label: const Text('开始共享'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _source(DesktopCapturerSource source, int index) {
-    final selected = _selected?.id == source.id;
-    return InkWell(
-      onTap: () => setState(() => _selected = source),
-      borderRadius: controlRadius,
-      child: AnimatedContainer(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 140),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: selected
-              ? context.colors.primaryContainer
-              : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? context.colors.primary
-                : context.colors.outlineVariant,
-            width: 2,
-          ),
-          borderRadius: controlRadius,
-        ),
-        child: Column(
-          children: [
-            ClipRRect(
-              borderRadius: iconRadius,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: source.thumbnail == null
-                    ? ColoredBox(
-                        color: context.colors.surfaceContainerHighest,
-                        child: Icon(
-                          Icons.desktop_windows_outlined,
-                          color: context.colors.onSurfaceVariant,
-                          size: 40,
-                        ),
-                      )
-                    : Image.memory(
-                        source.thumbnail!,
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
-                      ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 12, 6, 5),
-              child: Row(
+  Widget build(BuildContext context) {
+    final type = _types[_tabs.index];
+    final selected = _sources
+        ?.where((s) => s.type == type && s.id == _choices[type])
+        .firstOrNull;
+    final compact = MediaQuery.sizeOf(context).width < 620;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      backgroundColor: context.colors.surface,
+      child: SizedBox(
+        width: 800,
+        height: 620,
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 12 : 20),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Icon(
-                    Icons.desktop_windows_outlined,
-                    size: 17,
-                    color: context.colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      '显示器 ${index + 1} · ${source.name}',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
+                      '选择共享源',
+                      style: Theme.of(context).dialogTheme.titleTextStyle,
                     ),
                   ),
-                  Icon(
-                    selected
-                        ? Icons.check_circle_rounded
-                        : Icons.circle_outlined,
-                    color: selected
-                        ? context.colors.primary
-                        : context.colors.onSurfaceVariant,
-                    size: 19,
+                  IconButton(
+                    tooltip: '刷新预览',
+                    onPressed: _sources == null ? null : _load,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  IconButton(
+                    tooltip: '取消共享',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
                   ),
                 ],
               ),
+              TabBar(
+                labelColor: context.colors.primary,
+                unselectedLabelColor: context.colors.onSurfaceVariant,
+                indicatorColor: context.colors.primary,
+                dividerColor: context.colors.outlineVariant,
+                labelStyle: const TextStyle(
+                  fontFamily: appFontFamily,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+                controller: _tabs,
+                tabs: const [
+                  Tab(text: '整个屏幕'),
+                  Tab(text: '应用窗口'),
+                ],
+              ),
+              Expanded(
+                child: _failed
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('无法读取共享源，请检查屏幕录制权限。'),
+                            TextButton(
+                              onPressed: _load,
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : _sources == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : MediaQuery.disableAnimationsOf(context)
+                    ? _grid(type)
+                    : TabBarView(
+                        controller: _tabs,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: [for (final kind in _types) _grid(kind)],
+                      ),
+              ),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: compact
+                        ? const SizedBox.shrink()
+                        : Text(
+                            type == SourceType.Screen
+                                ? '共享整个显示器画面，不含音频'
+                                : '仅共享所选窗口画面，不含音频',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: context.colors.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
+                  TextButton(
+                    style: compact ? null : dialogActionStyle,
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: actionGap),
+                  FilledButton.icon(
+                    style: compact ? null : actionStyle(width: 144),
+                    onPressed: selected == null || _tabs.indexIsChanging
+                        ? null
+                        : () => Navigator.pop(context, selected),
+                    icon: const Icon(Icons.screen_share_outlined, size: 18),
+                    label: const Text('开始共享'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _grid(SourceType type) {
+    final items = _sources!.where((s) => s.type == type).toList();
+    if (items.isEmpty) {
+      return Center(
+        child: Text(
+          type == SourceType.Screen ? '没有找到显示器' : '没有可共享的窗口，请打开应用后刷新。',
+        ),
+      );
+    }
+    final scroll = _scroll[type]!;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns = box.maxWidth < 440
+            ? 1
+            : box.maxWidth >= 690 && type == SourceType.Window
+            ? 3
+            : 2;
+        final width = (box.maxWidth - 16 - (columns - 1) * 14) / columns;
+        return ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: RawScrollbar(
+            thickness: 6,
+            radius: const Radius.circular(3),
+            mainAxisMargin: 8,
+            thumbColor: context.colors.onSurfaceVariant.withValues(alpha: .5),
+            controller: scroll,
+            thumbVisibility: true,
+            interactive: true,
+            child: GridView.builder(
+              key: PageStorageKey(type),
+              controller: scroll,
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+                mainAxisExtent:
+                    (width - 16) * 9 / 16 +
+                    42 +
+                    MediaQuery.textScalerOf(context).scale(14),
+              ),
+              itemCount: items.length,
+              itemBuilder: (_, i) => _tile(items[i], i),
             ),
-          ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _tile(DesktopCapturerSource source, int index) {
+    final selected = _choices[source.type] == source.id;
+    final name = source.name.trim();
+    final title = source.type == SourceType.Screen
+        ? '显示器 ${index + 1}${name.isEmpty ? '' : ' · $name'}'
+        : name.isEmpty
+        ? '未命名窗口 ${index + 1}'
+        : name;
+    final bytes = _images[source.id];
+    const unavailable = Center(
+      child: Text('暂无预览', style: TextStyle(fontSize: 12)),
+    );
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Tooltip(
+        message: title,
+        child: InkWell(
+          borderRadius: controlRadius,
+          onTap: () => setState(() => _choices[source.type] = source.id),
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? context.colors.primaryContainer
+                  : Colors.transparent,
+              borderRadius: controlRadius,
+              border: Border.all(
+                width: 2,
+                color: selected
+                    ? context.colors.primary
+                    : context.colors.outlineVariant,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: iconRadius,
+                    child: ColoredBox(
+                      color: context.colors.surfaceContainerHighest,
+                      child: !_images.containsKey(source.id)
+                          ? const Center(
+                              child: SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                          : bytes == null || bytes.isEmpty
+                          ? unavailable
+                          : Image.memory(
+                              bytes,
+                              fit: BoxFit.contain,
+                              excludeFromSemantics: true,
+                              errorBuilder: (_, _, _) => unavailable,
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.circle_outlined,
+                      size: 19,
+                      color: selected
+                          ? context.colors.primary
+                          : context.colors.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

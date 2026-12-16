@@ -59,6 +59,30 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Use Windows Graphics Capture for windows without forcing focus. Keep the
+# system capture border and the existing monitor capture path.
+# Configure the plugin in the build tree without modifying the shared pub cache.
+get_target_property(rtc_dir flutter_webrtc_plugin SOURCE_DIR)
+set(capture_file "${rtc_dir}/../common/cpp/src/flutter_screen_capture.cc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${capture_file}")
+file(READ "${capture_file}" capture_source)
+set(original "base_->desktop_device_->CreateDesktopCapturer(source, show_cursor)")
+string(FIND "${capture_source}" "${original}" capture_pos)
+if(capture_pos EQUAL -1)
+  message(FATAL_ERROR "Review desktop capture options for the updated flutter_webrtc plugin")
+endif()
+string(REPLACE "${original}" [=[
+    source->type() == kWindow
+      ? base_->desktop_device_->CreateDesktopCapturerWithOptions(
+          source, RTCDesktopCapturerOptions{show_cursor, false, true, true})
+      : base_->desktop_device_->CreateDesktopCapturer(source, show_cursor)]=]
+    configured_capture "${capture_source}")
+set(configured_file "${CMAKE_CURRENT_BINARY_DIR}/hivecast_screen_capture.cc")
+file(CONFIGURE OUTPUT "${configured_file}" CONTENT "@configured_capture@" @ONLY)
+set_source_files_properties("${capture_file}" TARGET_DIRECTORY flutter_webrtc_plugin
+    PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(flutter_webrtc_plugin PRIVATE "${configured_file}")
+
 
 # === Installation ===
 # Ship the Visual C++ runtime beside the application for machines without VS.

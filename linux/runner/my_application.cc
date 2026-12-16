@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -30,12 +33,69 @@ static gboolean has_tray_host() {
          g_variant_get_boolean(value);
 }
 
+// X11 only. Never replace a missing window with a root-window crop.
+static FlValue* source_preview(GtkWindow* host, FlValue* args) {
+#ifdef GDK_WINDOWING_X11
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(host));
+  if (!GDK_IS_X11_DISPLAY(display)) return nullptr;
+  const gint64 id = fl_value_get_int(fl_value_lookup_string(args, "id"));
+  const bool window = fl_value_get_bool(fl_value_lookup_string(args, "window"));
+  GdkRectangle rect{};
+  g_autoptr(GdkWindow) target = nullptr;
+  gdk_x11_display_error_trap_push(display);
+  if (window) {
+    GdkWindow* own = gtk_widget_get_window(GTK_WIDGET(host));
+    if (own && static_cast<gint64>(GDK_WINDOW_XID(own)) != id) {
+      target = gdk_x11_window_foreign_new_for_display(display, id);
+      if (target && gdk_window_is_viewable(target)) {
+        rect.width = gdk_window_get_width(target);
+        rect.height = gdk_window_get_height(target);
+      }
+    }
+  } else {
+    target = GDK_WINDOW(g_object_ref(gdk_get_default_root_window()));
+    if (id == 0 && gdk_display_get_n_monitors(display) == 1) {
+      rect.width = gdk_window_get_width(target);
+      rect.height = gdk_window_get_height(target);
+    } else if (id >= 0 && id < gdk_display_get_n_monitors(display)) {
+      gdk_monitor_get_geometry(gdk_display_get_monitor(display, id), &rect);
+    }
+  }
+  g_autoptr(GdkPixbuf) pixels = nullptr;
+  if (target && rect.width > 0 && rect.height > 0 &&
+      static_cast<gint64>(rect.width) * rect.height <= 64000000) {
+    pixels = gdk_pixbuf_get_from_window(target, rect.x, rect.y, rect.width, rect.height);
+  }
+  if (gdk_x11_display_error_trap_pop(display) != 0 || !pixels) return nullptr;
+  const double ratio = MIN(480.0 / rect.width, 270.0 / rect.height);
+  g_autoptr(GdkPixbuf) small = gdk_pixbuf_scale_simple(
+      pixels, MAX(1, static_cast<int>(rect.width * ratio)),
+      MAX(1, static_cast<int>(rect.height * ratio)), GDK_INTERP_BILINEAR);
+  g_autofree gchar* png = nullptr;
+  gsize length = 0;
+  if (small && gdk_pixbuf_save_to_buffer(small, &png, &length, "png", nullptr, nullptr))
+    return fl_value_new_uint8_list(reinterpret_cast<const uint8_t*>(png), length);
+#endif
+  return nullptr;
+}
+
 static void handle_window_method(FlMethodChannel*, FlMethodCall* call,
                                  gpointer window) {
   if (g_strcmp0(fl_method_call_get_name(call), "getHandle") == 0) {
     g_autoptr(FlValue) handle =
         fl_value_new_int(reinterpret_cast<gintptr>(window));
     fl_method_call_respond_success(call, handle, nullptr);
+  } else if (g_strcmp0(fl_method_call_get_name(call), "getSourceWindowId") == 0) {
+    g_autoptr(FlValue) xid = nullptr;
+#ifdef GDK_WINDOWING_X11
+    GdkWindow* native = gtk_widget_get_window(GTK_WIDGET(window));
+    if (native && GDK_IS_X11_WINDOW(native))
+      xid = fl_value_new_int(GDK_WINDOW_XID(native));
+#endif
+    fl_method_call_respond_success(call, xid, nullptr);
+  } else if (g_strcmp0(fl_method_call_get_name(call), "sourcePreview") == 0) {
+    g_autoptr(FlValue) preview = source_preview(GTK_WINDOW(window), fl_method_call_get_args(call));
+    fl_method_call_respond_success(call, preview, nullptr);
   } else if (g_strcmp0(fl_method_call_get_name(call), "hasTrayHost") == 0) {
     g_autoptr(FlValue) present = fl_value_new_bool(has_tray_host());
     fl_method_call_respond_success(call, present, nullptr);
