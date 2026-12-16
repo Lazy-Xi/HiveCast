@@ -5,10 +5,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="assets/assets/brand/hivecast.png"><title>HiveCast</title>
-  <style>body{background:#15161a;color:white;font:16px sans-serif;display:grid;place-items:center;height:100dvh;margin:0}</style>
+  <style>
+    html,body,flutter-view{-webkit-tap-highlight-color:transparent}
+    body{background:#15161a;color:white;font:16px sans-serif;display:grid;place-items:center;height:100dvh;margin:0}
+  </style>
 </head>
 <body>
-  <div>正在载入 HiveCast…</div>
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="startup" role="status" style="text-align:center">
+    <div id="stage">正在载入 HiveCast…</div>
+    <button hidden onclick="location.reload()">重试</button>
+  </div>
+  <script>
+    const startup = document.getElementById('startup');
+    const stage = document.getElementById('stage');
+    const retry = setTimeout(() => startup.querySelector('button').hidden = false, 20000);
+    function loadFailed() {
+      clearTimeout(retry);
+      stage.textContent = '载入失败，请检查与房主的连接';
+      startup.querySelector('button').hidden = false;
+    }
+    window.addEventListener('flutter-first-frame', () => {
+      clearTimeout(retry);
+      startup.remove();
+    }, {once:true});
+  </script>
+  <script src="flutter_bootstrap.js" async onerror="loadFailed()"></script>
 </body>
 </html>

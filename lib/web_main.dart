@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/settings.dart';
 import 'core/web_capture.dart';
+import 'core/web_fonts.dart';
 import 'core/browser_kind.dart';
 import 'core/browser_preferences.dart';
 import 'session/session_controller.dart';
@@ -76,14 +77,31 @@ void main() {
       );
     },
   );
+  session.setPageHidden(web.document.hidden);
+  // Chromium exposes webkitHidden too. Listen for the standard event directly.
+  web.document.addEventListener(
+    'visibilitychange',
+    ((web.Event _) => session.setPageHidden(web.document.hidden)).toJS,
+  );
   final roomTitle = ValueNotifier<String>('');
+  ensureNameFonts(name);
   session.addListener(() {
-    if (session.connected) roomTitle.value = session.roomName;
+    if (session.connected) {
+      roomTitle.value = session.roomName;
+      ensureNameFonts(session.roomName);
+      for (final member in session.members) {
+        ensureNameFonts(member.name);
+      }
+    }
   });
 
   Future<Map<String, dynamic>> preview() async {
     final data = await _fetchPreview();
     if (!session.connected) roomTitle.value = data['roomName'] as String? ?? '';
+    ensureNameFonts(roomTitle.value);
+    for (final member in data['members'] as List) {
+      ensureNameFonts(member['name'] as String);
+    }
     return data;
   }
 
@@ -148,6 +166,7 @@ void main() {
                       fetchPreview: preview,
                       browser: browser,
                       initialName: name,
+                      onNameChanged: ensureNameFonts,
                       message: session.error,
                       onJoin: join,
                     ),

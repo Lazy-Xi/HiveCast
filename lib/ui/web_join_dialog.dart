@@ -22,6 +22,7 @@ class WebJoinDialog extends StatefulWidget {
     required this.address,
     required this.settings,
     required this.initialName,
+    this.onNameChanged,
     required this.onJoin,
     this.message,
     this.fetchPreview,
@@ -33,6 +34,7 @@ class WebJoinDialog extends StatefulWidget {
   final BrowserKind browser;
   final String address;
   final String initialName;
+  final ValueChanged<String>? onNameChanged;
   final String? message;
   final Future<void> Function(String name) onJoin;
 
@@ -130,6 +132,7 @@ class _WebJoinDialogState extends State<WebJoinDialog> {
                 const SizedBox(height: 8),
                 TextFormField(
                   controller: _name,
+                  onChanged: widget.onNameChanged,
                   autofillHints: const [AutofillHints.nickname],
                   autofocus: true,
                   readOnly: _joining,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import '../core/web_fonts.dart';
 
 const brandAmber = Color(0xFFFFB743);
 
@@ -279,6 +280,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     brightness: brightness,
     useMaterial3: true,
     fontFamily: appFontFamily,
+    fontFamilyFallback: webFontFallbacks.isEmpty ? null : webFontFallbacks,
     textTheme: const TextTheme(
       bodyLarge: TextStyle(
         fontFamily: appFontFamily,
