@@ -67,7 +67,7 @@ void main() {
     browser: browser,
     checkCapture: checkDisplayCapture,
     redirect: (address, instance) {
-      final target = Uri.parse('${uri.scheme}://$address/');
+      final target = Uri.parse('https://$address/');
       if (!RegExp(r'^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$').hasMatch(address)) {
         throw const FormatException('备用地址无效');
       }

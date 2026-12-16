@@ -4,26 +4,35 @@ import 'dart:io';
 
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 import 'browser_kind.dart';
 import 'linux_distribution.dart';
 import 'protocol.dart';
+import 'room_listener.dart';
 
 class _Guest {
   _Guest(this.socket, this.ip);
   final String ip;
   String? backupInstance;
   int? backupPort;
+  String? backupPin;
   final WebSocket socket;
   Member? member;
   Timer? deadline;
   int messages = 0;
+  bool hidden = false;
   DateTime window = DateTime.now();
 }
 
 /// Owns membership and relays signaling only. No media passes through this server.
 class SignalingServer {
-  SignalingServer({this.loadAsset});
+  SignalingServer({this.loadAsset, this.onRenew});
+  final void Function()? onRenew;
+  RoomListener? _listener;
+  String get pin => _listener!.pin;
   final Future<ByteData> Function(String)? loadAsset;
+  final _assetTags = <String, String>{};
   final instanceId = newId();
   HttpServer? _server;
   final Set<_Guest> _guests = {};
@@ -42,56 +51,75 @@ class SignalingServer {
       }
       roomName = name.trim();
     }
-    _server = await HttpServer.bind(ip, port);
-    _hostToken = newId();
-    _server!.listen((request) async {
-      try {
-        final origin = request.headers.value('origin');
-        if (origin != null && origin != request.requestedUri.origin) {
-          request.response.statusCode = HttpStatus.forbidden;
-          await request.response.close();
-          return;
+    if (_closing || _listener != null) throw StateError('房间服务已启动或关闭');
+    final listener = await RoomListener.bind(ip, port, () {
+      for (final guest in _guests) {
+        if (guest.member != null) {
+          _send(guest, {'type': 'certificate', 'pin': pin});
         }
-        if (!_closing &&
-            request.uri.path != '/signal' &&
-            (request.method == 'GET' || request.method == 'HEAD')) {
-          if (request.uri.path == '/api/room') {
-            await _servePreview(request);
-          } else {
-            await _servePage(request);
-          }
-          return;
-        }
-        if (_closing ||
-            request.uri.path != '/signal' ||
-            !WebSocketTransformer.isUpgradeRequest(request)) {
-          request.response.statusCode = HttpStatus.notFound;
-          await request.response.close();
-          return;
-        }
-        final ip = request.connectionInfo!.remoteAddress.address;
-        final socket = await WebSocketTransformer.upgrade(request);
-        if (_closing) {
-          await socket.close(1008, '房间已结束');
-          return;
-        }
-        socket.pingInterval = const Duration(seconds: 10);
-        final guest = _Guest(socket, ip);
-        _guests.add(guest);
-        guest.deadline = Timer(
-          const Duration(seconds: 5),
-          () => socket.close(1008, '加入超时'),
-        );
-        socket.listen(
-          (raw) => _receive(guest, raw),
-          onDone: () => _remove(guest),
-          onError: (Object _) => _remove(guest),
-          cancelOnError: true,
-        );
-      } catch (_) {
-        // Malformed HTTP upgrades must not stop the listening server.
       }
+      onRenew?.call();
     });
+    if (_closing || _listener != null) {
+      await listener.close();
+      throw StateError('房间服务已关闭');
+    }
+    _listener = listener;
+    try {
+      _server = HttpServer.listenOn(listener);
+      _hostToken = newId();
+      _server!.listen((request) async {
+        try {
+          final origin = request.headers.value('origin');
+          if (origin != null && origin != request.requestedUri.origin) {
+            request.response.statusCode = HttpStatus.forbidden;
+            await request.response.close();
+            return;
+          }
+          if (!_closing &&
+              request.uri.path != '/signal' &&
+              (request.method == 'GET' || request.method == 'HEAD')) {
+            if (request.uri.path == '/api/room') {
+              await _servePreview(request);
+            } else {
+              await _servePage(request);
+            }
+            return;
+          }
+          if (_closing ||
+              request.uri.path != '/signal' ||
+              !WebSocketTransformer.isUpgradeRequest(request)) {
+            request.response.statusCode = HttpStatus.notFound;
+            await request.response.close();
+            return;
+          }
+          final ip = request.connectionInfo!.remoteAddress.address;
+          final socket = await WebSocketTransformer.upgrade(request);
+          if (_closing) {
+            await socket.close(1008, '房间已结束');
+            return;
+          }
+          socket.pingInterval = const Duration(seconds: 10);
+          final guest = _Guest(socket, ip);
+          _guests.add(guest);
+          guest.deadline = Timer(
+            const Duration(seconds: 5),
+            () => socket.close(1008, '加入超时'),
+          );
+          socket.listen(
+            (raw) => _receive(guest, raw),
+            onDone: () => _remove(guest),
+            onError: (Object _) => _remove(guest),
+            cancelOnError: true,
+          );
+        } catch (_) {
+          // Malformed HTTP upgrades must not stop the listening server.
+        }
+      });
+    } catch (_) {
+      await close(ended: false);
+      rethrow;
+    }
   }
 
   // No guest registration, signaling IDs, stream generations or failover data.
@@ -145,17 +173,35 @@ class SignalingServer {
     try {
       if (loadAsset == null || key.length > 240) throw const FormatException();
       final data = await loadAsset!('assets/web/$key.gz');
+      final bytes = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      final tag = _assetTags.putIfAbsent(
+        key,
+        () => '"${sha256.convert(bytes)}"',
+      );
       response.headers
         ..set('Content-Type', mime)
-        ..set('Content-Encoding', 'gzip')
+        ..set('ETag', tag)
         ..set('Cache-Control', 'no-cache')
         ..set('X-Content-Type-Options', 'nosniff')
         ..set('X-Frame-Options', 'DENY');
-      response.contentLength = data.lengthInBytes;
-      if (request.method != 'HEAD') {
-        response.add(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-        );
+      final matches = request.headers['if-none-match']?.any(
+        (line) => line
+            .split(',')
+            .any(
+              (v) =>
+                  v.trim() == '*' ||
+                  v.trim().replaceFirst(RegExp(r'^W/'), '') == tag,
+            ),
+      );
+      if (matches == true) {
+        response.statusCode = HttpStatus.notModified;
+      } else {
+        response.headers.set('Content-Encoding', 'gzip');
+        response.contentLength = bytes.length;
+        if (request.method != 'HEAD') response.add(bytes);
       }
     } catch (_) {
       response.statusCode = HttpStatus.notFound;
@@ -183,6 +229,7 @@ class SignalingServer {
           'id': guest.member!.id,
           'address': '${guest.ip}:${guest.backupPort}',
           'instance': guest.backupInstance,
+          'pin': guest.backupPin,
         };
       }
     }
@@ -255,20 +302,31 @@ class SignalingServer {
       final member = guest.member!;
       switch (data['type']) {
         case 'ping':
+          final hidden = data['hidden'];
+          if (member.platform == 'web' &&
+              hidden is bool &&
+              guest.hidden != hidden) {
+            guest.hidden = hidden;
+            guest.socket.pingInterval = Duration(seconds: hidden ? 60 : 10);
+          }
           _send(guest, {'type': 'pong'});
         case 'backup-ready':
           if (member.platform == 'web') {
             throw const FormatException('浏览器不能接替主机');
           }
           final port = data['port'];
+          final pin = data['pin'];
           final instance = data['instance'];
-          if (port is! int ||
+          if (pin is! String ||
+              !RegExp(r'^[0-9a-f]{64}$').hasMatch(pin) ||
+              port is! int ||
               port < 1024 ||
               port > 65535 ||
               instance is! String ||
               !RegExp(r'^[0-9a-f]{32}$').hasMatch(instance)) {
             throw const FormatException('无效备用地址');
           }
+          guest.backupPin = pin;
           guest.backupPort = port;
           guest.backupInstance = instance;
           _broadcast();
@@ -340,13 +398,25 @@ class SignalingServer {
 
   Future<void> _shutdown(bool ended) async {
     _closing = true;
+    final listener = _listener;
+    _listener = null;
+    final server = _server;
+    _server = null;
+    _hostToken = null;
     final guests = _guests.toList();
     _guests.clear();
     for (final guest in guests) {
       guest.deadline?.cancel();
       if (ended) _send(guest, {'type': 'server-closing'});
     }
-    await Future.wait(guests.map((g) => g.socket.close(1001, '主机已结束会话')));
-    await _server?.close(force: true);
+    await Future.wait<void>([
+      if (listener != null) listener.close().then<void>((_) {}),
+      if (server != null) server.close(force: true).then<void>((_) {}),
+      for (final guest in guests)
+        guest.socket
+            .close(1001, '主机已结束会话')
+            .then<void>((_) {})
+            .timeout(const Duration(seconds: 2), onTimeout: () {}),
+    ]);
   }
 }

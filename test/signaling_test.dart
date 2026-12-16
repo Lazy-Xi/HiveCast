@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hivecast/core/protocol.dart';
 import 'package:hivecast/core/signaling_server.dart';
@@ -36,9 +37,22 @@ class Client {
 void main() {
   late SignalingServer server;
   late List<Client> clients;
+  HttpClient trustedClient() {
+    final client = HttpClient()
+      ..badCertificateCallback = (cert, host, port) =>
+          host == '127.0.0.1' &&
+          port == server.port &&
+          sha256.convert(cert.der).toString() == server.pin;
+    addTearDown(() => client.close(force: true));
+    return client;
+  }
+
   Future<Client> join(String name, {bool host = false}) async {
     final c = Client(
-      await WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+      await WebSocket.connect(
+        'wss://127.0.0.1:${server.port}/signal',
+        customClient: trustedClient(),
+      ),
     );
     clients.add(c);
     c.send({
@@ -77,28 +91,98 @@ void main() {
     'web entry works without a publisher and rejects other origins',
     () async {
       await join('host', host: true);
-      final http = HttpClient();
-      addTearDown(() => http.close(force: true));
+      final http = trustedClient();
+
       final base = Uri.parse('http://127.0.0.1:${server.port}');
       final page = await (await http.getUrl(base.resolve('/?instance=x')))
           .close();
+      expect(page.redirects.single.statusCode, 307);
+      expect(
+        page.redirects.single.location,
+        base.replace(scheme: 'https', path: '/', query: 'instance=x'),
+      );
       expect(page.statusCode, 200);
       expect(page.headers.contentType?.mimeType, 'text/html');
       expect(await utf8.decoder.bind(page).join(), 'HiveCast');
+      final tag = page.headers.value('etag')!;
+      final url = base.replace(scheme: 'https', path: '/');
+      final repeat = await http.getUrl(url);
+      repeat.headers.set('if-none-match', '"old", W/$tag');
+      final cached = await repeat.close();
+      expect(cached.statusCode, 304);
+      expect(cached.headers.value('etag'), tag);
+      expect(await cached.toList(), isEmpty);
+      final stale = await http.getUrl(url);
+      stale.headers.set('if-none-match', '"old"');
+      expect(await utf8.decoder.bind(await stale.close()).join(), 'HiveCast');
       final missing = await (await http.getUrl(base.resolve('/pubspec.yaml')))
           .close();
       expect(missing.statusCode, 404);
-      final request = await http.getUrl(base.resolve('/signal'));
+      final request = await http.getUrl(
+        base.replace(scheme: 'https', path: '/signal'),
+      );
       request.headers.set('origin', 'http://other.invalid');
       expect((await request.close()).statusCode, 403);
+      final ws = await WebSocket.connect(
+        'wss://127.0.0.1:${server.port}/signal',
+        headers: {'Origin': 'https://127.0.0.1:${server.port}'},
+        customClient: http,
+      );
+      await ws.close();
+      await expectLater(
+        WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+        throwsA(isA<WebSocketException>()),
+      );
     },
   );
+
+  test('shutdown closes idle sockets and reopening generates a fresh IP certificate', () async {
+    final port = server.port;
+    final first = server.pin;
+    final tls = await SecureSocket.connect(
+      '127.0.0.1',
+      port,
+      onBadCertificate: (cert) => sha256.convert(cert.der).toString() == first,
+    );
+    final cert = tls.peerCertificate!;
+    expect(cert.subject, contains('127.0.0.1'));
+    expect(cert.der, containsAllInOrder([0x87, 4, 127, 0, 0, 1]));
+    tls.destroy();
+    final idle = await Socket.connect('127.0.0.1', port);
+    addTearDown(idle.destroy);
+    final done = idle.drain<void>();
+    await Future.wait([server.close(), server.close()]);
+    await done.timeout(const Duration(seconds: 2));
+    server = SignalingServer();
+    await server.start('127.0.0.1', port);
+    expect(server.pin, isNot(first));
+    await join('host', host: true);
+  });
+
+  test('close during key generation cannot leave a listener behind', () async {
+    final port = server.port;
+    await server.close();
+    final pending = SignalingServer();
+    final started = expectLater(
+      pending.start('127.0.0.1', port),
+      throwsStateError,
+    );
+    await pending.close();
+    await started;
+    final probe = await ServerSocket.bind('127.0.0.1', port);
+    await probe.close();
+  });
 
   test('unexpected disconnect redirects to the elected instance', () async {
     final host = await join('host', host: true);
     final backup = await join('backup');
     final instance = newId();
-    backup.send({'type': 'backup-ready', 'port': 49671, 'instance': instance});
+    backup.send({
+      'type': 'backup-ready',
+      'port': 49671,
+      'pin': server.pin,
+      'instance': instance,
+    });
     await host.waitFor((m) => m['backup'] != null);
     final redirected = Completer<(String, String)>();
     final page = SessionController(
@@ -118,10 +202,13 @@ void main() {
     ));
   });
 
-  test('browser badge survives a change in sharing state', () async {
+  test('browser visibility changes preserve membership and sharing', () async {
     final host = await join('host', host: true);
     final viewer = Client(
-      await WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+      await WebSocket.connect(
+        'wss://127.0.0.1:${server.port}/signal',
+        customClient: trustedClient(),
+      ),
     );
     clients.add(viewer);
     viewer.send({
@@ -142,6 +229,24 @@ void main() {
     expect(member['name'], 'Alex');
     expect(member['platform'], 'web');
     expect(member['browser'], 'edge');
+    for (final hidden in [true, false]) {
+      viewer.messages.removeWhere((m) => m['type'] == 'pong');
+      viewer.send({'type': 'ping', 'hidden': hidden});
+      await viewer.waitFor((m) => m['type'] == 'pong');
+      expect(viewer.closed, isFalse);
+    }
+    host.messages.clear();
+    viewer.send({'type': 'sharing', 'active': false, 'generation': ''});
+    await host.waitFor(
+      (m) =>
+          m['type'] == 'members' &&
+          (m['members'] as List).any(
+            (e) =>
+                e['id'] == member['id'] &&
+                e['browser'] == 'edge' &&
+                e['sharing'] == false,
+          ),
+    );
   });
 
   test('IPv4 validation and protocol shape', () {
@@ -302,7 +407,10 @@ void main() {
   test('bad version is rejected without killing room', () async {
     await join('host', host: true);
     final bad = Client(
-      await WebSocket.connect('ws://127.0.0.1:${server.port}/signal'),
+      await WebSocket.connect(
+        'wss://127.0.0.1:${server.port}/signal',
+        customClient: trustedClient(),
+      ),
     );
     clients.add(bad);
     bad.send({'type': 'hello', 'version': 999, 'name': 'bad'});
@@ -345,8 +453,8 @@ void main() {
           m['type'] == 'members' &&
           (m['members'] as List).first['sharing'] == true,
     );
-    final http = HttpClient();
-    addTearDown(() => http.close(force: true));
+    final http = trustedClient();
+
     Future<List> preview() async {
       final response = await (await http.getUrl(
         Uri.parse('http://127.0.0.1:${server.port}/api/room'),
