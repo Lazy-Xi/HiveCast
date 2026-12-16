@@ -50,6 +50,7 @@ class _WebJoinDialogState extends State<WebJoinDialog> {
       extentOffset: widget.initialName.length,
     );
   bool _joining = false;
+  bool _attempted = false;
   late final _preview = SessionController()..address = widget.address;
   Timer? _timer;
 
@@ -83,7 +84,10 @@ class _WebJoinDialogState extends State<WebJoinDialog> {
 
   Future<void> _submit() async {
     if (_joining || !_form.currentState!.validate()) return;
-    setState(() => _joining = true);
+    setState(() {
+      _joining = true;
+      _attempted = true;
+    });
     try {
       await widget.onJoin(_name.text.trim());
     } finally {
@@ -147,7 +151,7 @@ class _WebJoinDialogState extends State<WebJoinDialog> {
                   autovalidateMode: AutovalidateMode.onUserInteraction,
                   onFieldSubmitted: (_) => _submit(),
                 ),
-                if (!_joining && widget.message != null) ...[
+                if (_attempted && !_joining && widget.message != null) ...[
                   const SizedBox(height: 12),
                   Text(
                     widget.message!,

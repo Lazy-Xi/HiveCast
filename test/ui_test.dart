@@ -308,6 +308,10 @@ void main() {
       );
       expect(find.text('HiveCast'), findsOneWidget);
       expect(find.text('手机'), findsOneWidget);
+      double center(String label) => tester.getCenter(find.byTooltip(label)).dx;
+      final spacing = center('返回画廊') - center('查看房间成员');
+      expect(center('查看房间成员') - center('共享中 · 等待画面'), spacing);
+      expect(center('设置') - center('返回画廊'), spacing);
       await tester.dragFrom(const Offset(500, 180), const Offset(-170, 0));
       await tester.pump();
       expect(find.text('本机'), findsOneWidget);

@@ -363,9 +363,8 @@ class _RoomState extends State<Room> {
                   padding: const EdgeInsets.only(right: 12),
                   child: _viewOnlyNotice(),
                 ),
-              if (!wide && _pending) _leaveButton(),
               ThemeSettingsButton(settings: widget.settings),
-              if (!wide && !_pending) _leaveButton(),
+              if (!wide && !kIsWeb && !_pending) _leaveButton(),
               const WindowControls(),
             ],
           ),
@@ -770,6 +769,11 @@ class _RoomState extends State<Room> {
 
   Widget _stage(Member member, List<Member> streams) {
     final multiple = streams.length > 1;
+    final iconWidth =
+        Theme.of(context).materialTapTargetSize == MaterialTapTargetSize.padded
+        ? actionHeight
+        : 40.0;
+    Widget iconSlot(Widget child) => SizedBox(width: iconWidth, child: child);
     final noticeInBar =
         MediaQuery.sizeOf(context).width >= 740 && _controlsVisible;
     final status = _videoStatus(member);
@@ -860,26 +864,36 @@ class _RoomState extends State<Room> {
                           ),
                         ),
                       ),
-                      Tooltip(
-                        message: status.label,
-                        child: Icon(status.icon, size: 18, color: status.color),
+                      iconSlot(
+                        Tooltip(
+                          message: status.label,
+                          child: Icon(
+                            status.icon,
+                            size: 18,
+                            color: status.color,
+                          ),
+                        ),
                       ),
-                      IconButton(
-                        tooltip: '查看房间成员',
-                        icon: const Icon(Icons.people_outline),
-                        onPressed: _showMembers,
+                      iconSlot(
+                        IconButton(
+                          tooltip: '查看房间成员',
+                          icon: const Icon(Icons.people_outline),
+                          onPressed: _showMembers,
+                        ),
                       ),
-                      IconButton(
-                        tooltip: '返回画廊',
-                        icon: const Icon(Icons.grid_view_rounded),
-                        onPressed: _openGallery,
+                      iconSlot(
+                        IconButton(
+                          tooltip: '返回画廊',
+                          icon: const Icon(Icons.grid_view_rounded),
+                          onPressed: _openGallery,
+                        ),
                       ),
                       if (noticeInBar && s.captureRestriction != null)
                         Padding(
                           padding: const EdgeInsets.only(right: 12),
                           child: _viewOnlyNotice(),
                         ),
-                      ThemeSettingsButton(settings: widget.settings),
+                      iconSlot(ThemeSettingsButton(settings: widget.settings)),
                       const WindowControls(),
                     ],
                   ),
@@ -1213,7 +1227,7 @@ class _RoomState extends State<Room> {
                             child: status,
                           ),
                         ),
-                      if (wide) ...[
+                      if (wide && !kIsWeb && !_pending) ...[
                         const SizedBox(width: actionGap),
                         _leaveButton(width: buttonWidth),
                       ],

@@ -49,7 +49,7 @@ void main() {
   });
 
   testWidgets(
-    'keeps the editable name and error visible on a compact dark screen',
+    'keeps the editable name without stale disconnect notices on a compact dark screen',
     (tester) async {
       tester.view.physicalSize = const Size(320, 300);
       tester.view.devicePixelRatio = 1;
@@ -70,7 +70,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('小林'), findsOneWidget);
-      expect(find.text('主机已结束房间'), findsOneWidget);
+      expect(find.text('主机已结束房间'), findsNothing);
+      expect(find.text('离开房间'), findsNothing);
       await tester.ensureVisible(find.widgetWithText(FilledButton, '加入房间'));
       expect(tester.takeException(), isNull);
     },
