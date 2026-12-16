@@ -9,6 +9,15 @@ case "$(uname -m)" in
 esac
 version=$(awk '/^version:/ { sub(/\r$/, "", $2); print $2; exit }' pubspec.yaml)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9_.-]+)?(\+[0-9]+)?$ ]] || { echo "Invalid pubspec version" >&2; exit 1; }
+portable=false
+if [[ ${1:-} == --portable-only ]]; then
+  portable=true
+  shift
+else
+  for tool in dpkg-deb rpmbuild desktop-file-validate; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool (or use --portable-only)" >&2; exit 1; }
+  done
+fi
 dart tool/build_web.dart
 flutter build linux --release "$@"
 bundle="build/linux/$arch/release/bundle"
@@ -42,5 +51,10 @@ __HIVECAST_ARCHIVE__
 LAUNCHER
 cat "$stage/payload" >> "$output"
 chmod 755 "$output"
-mv -f "$output" dist/
-echo "dist/${output##*/}"
+if ! $portable; then
+  bash scripts/linux_installers.sh "$bundle" "${output%.run}" "$version" "$arch"
+fi
+for file in "$stage"/HiveCast-*; do
+  mv -f "$file" dist/
+  echo "dist/${file##*/}"
+done

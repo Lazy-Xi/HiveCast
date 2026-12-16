@@ -28,7 +28,11 @@ try {
     $null = New-Item -ItemType Directory -Path dist -Force
     $signed = "build/HiveCast-v$version-Android.apk"
     $inputs = @($KeyStore, $apk, $signed)
-    if ($SignLinux) { $inputs += "dist/HiveCast-v$version-Linux-x64.run" }
+    if ($SignLinux) {
+        foreach ($ext in 'run','deb','rpm') {
+            $inputs += "dist/HiveCast-v$version-Linux-x64.$ext"
+        }
+    }
     $classes = Join-Path $root 'build/android-signing'
     & "$env:JAVA_HOME/bin/javac.exe" -cp $tools.FullName -d $classes scripts/ReleaseKey.java scripts/SignRelease.java
     if ($LASTEXITCODE -ne 0) { throw 'Signing tool compilation failed' }
